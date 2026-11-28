@@ -71,6 +71,136 @@
       <div class="outer">
         <section id="main">
   
+    <article id="post-kafka-deep-dive" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
+  <div class="article-meta">
+    <a href="/2026/11/28/kafka-deep-dive/" class="article-date">
+  <time class="dt-published" datetime="2026-11-27T16:00:00.000Z" itemprop="datePublished">2026-11-28</time>
+</a>
+    
+  </div>
+  <div class="article-inner">
+    
+    
+      <header class="article-header">
+        
+  
+    <h1 itemprop="name">
+      <a class="p-name article-title" href="/2026/11/28/kafka-deep-dive/">深入浅出 Apache Kafka：从核心架构到百万级高吞吐与端到端可靠性实战</a>
+    </h1>
+  
+
+      </header>
+    
+    <div class="e-content article-entry" itemprop="articleBody">
+      
+        <p>在现代分布式架构中，无论是全链路异常监控、实时数仓采集，还是高并发业务解耦，Apache Kafka 几乎是事实上的数据中枢。许多开发者停留在“会发消息、会收消息”的 API 调用层面，但当面对流量洪峰、节点宕机或消息积压时，唯有理解其底层的物理约束与架构取舍，才能真正驾驭它。</p>
+<p>本文将从<strong>核心组件拓扑、逻辑与物理边界、双层选主机制、百万级高吞吐原理</strong>以及<strong>端到端可靠性闭环</strong>五个维度，系统拆解 Kafka 的设计哲学。</p>
+<hr>
+<h2 id="一、-核心组件架构：控制面与数据面的分离"><a href="#一、-核心组件架构：控制面与数据面的分离" class="headerlink" title="一、 核心组件架构：控制面与数据面的分离"></a>一、 核心组件架构：控制面与数据面的分离</h2><p>理解 Kafka 的整体运转，可以将其拆分为数据存储与收发（数据面）<strong>和</strong>集群调度大脑（控制面）两大体系：</p>
+<ol>
+<li><strong>Broker（数据节点）</strong>：干重活的“执行层”。负责接收 Producer 发来的消息、将其顺序追加写入本地磁盘、执行主从副本同步，并响应 Consumer 的拉取请求。</li>
+<li><strong>Topic（主题）与 Partition（分区）</strong>：Topic 是逻辑上的消息分类（如 <code>service_exception_events</code>）；Partition 则是物理上的存储与并发最小单元，本质上是一个只追加、不可变的有序日志文件。</li>
+<li><strong>Replica（Leader 与 Follower 副本）</strong>：每个 Partition 拥有多个副本分散在不同 Broker 上。<strong>Leader</strong> 扛下所有读写流量，<strong>Follower</strong> 仅负责从 Leader 异步拉取数据做冗余备份。与 Leader 保持同步的副本集合称为 <strong>ISR（In-Sync Replicas）</strong>。</li>
+<li><strong>Consumer 与 Consumer Group（消费者组）</strong>：实现消费端水平扩展的基石。<strong>组内互斥</strong>（同一组内，1 个 Partition 同一时刻只能分配给 1 个 Consumer，保证单分区顺序性），<strong>组间独立</strong>（不同消费组互不干扰地消费全量数据，实现发布&#x2F;订阅）。</li>
+<li><strong>Controller &#x2F; KRaft（集群大脑）</strong>：负责监控全集群 Broker 存活、管理 Topic&#x2F;Partition 元数据，并在某台 Broker 宕机时主导 Partition Leader 切换。</li>
+</ol>
+<h3 id="架构演进：从“兼任大脑”到“物理隔离”"><a href="#架构演进：从“兼任大脑”到“物理隔离”" class="headerlink" title="架构演进：从“兼任大脑”到“物理隔离”"></a>架构演进：从“兼任大脑”到“物理隔离”</h3><ul>
+<li><strong>早期 ZooKeeper 模式</strong>：Controller 并非独立进程，而是所有 Broker 去 ZK 抢注临时节点，抢赢的那台 Broker 兼任 Active Controller。这导致“兼任大脑”的 Broker 既要扛业务流量又要管调度，极易因负载过高拖垮全集群控制面。</li>
+<li><strong>现代 KRaft 模式（Kafka 3.3+ 生产可用，4.0+ 彻底移除 ZK）</strong>：内置基于 Raft 协议的共识机制，支持部署独立的 Controller 节点组专门管理元数据，实现<strong>控制面与数据面的彻底物理隔离</strong>。</li>
+</ul>
+<hr>
+<h2 id="二、-逻辑契约与物理载体：Topic-与-Partition-深度辨析"><a href="#二、-逻辑契约与物理载体：Topic-与-Partition-深度辨析" class="headerlink" title="二、 逻辑契约与物理载体：Topic 与 Partition 深度辨析"></a>二、 逻辑契约与物理载体：Topic 与 Partition 深度辨析</h2><p>如果把 Kafka 比作分布式数据库，<strong>Topic 就像一张逻辑表，Partition 则是这张表底层的物理分片</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th>Topic（主题）</th>
+<th>Partition（分区）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>本质属性</strong></td>
+<td><strong>逻辑概念</strong>（业务隔离与订阅标识）</td>
+<td><strong>物理实体</strong>（磁盘文件夹与并发最小单元）</td>
+</tr>
+<tr>
+<td><strong>创建与扩容</strong></td>
+<td>显式创建，指定分区数与副本数；可随时新建删除</td>
+<td>创建 Topic 时由 Controller 自动派生；<strong>只能增加不能减少</strong></td>
+</tr>
+<tr>
+<td><strong>生产端用法</strong></td>
+<td>代码调用的目标参数（面向 Topic 编程）</td>
+<td>客户端分区器计算路由（<code>hash(Key) % N</code>）的最终落点</td>
+</tr>
+<tr>
+<td><strong>消费端用法</strong></td>
+<td><code>subscribe()</code> 订阅的逻辑对象</td>
+<td>负载均衡分配、并发消费、记录进度（Offset）的最小粒度</td>
+</tr>
+<tr>
+<td><strong>顺序保证</strong></td>
+<td>无全局顺序</td>
+<td><strong>单分区内严格先进先出（FIFO）</strong></td>
+</tr>
+</tbody></table>
+<h3 id="实战推演：微服务异常事件上报"><a href="#实战推演：微服务异常事件上报" class="headerlink" title="实战推演：微服务异常事件上报"></a>实战推演：微服务异常事件上报</h3><p>假设我们创建一个 4 分区、3 副本的 Topic：<code>service_exception_events</code>。</p>
+<ul>
+<li><strong>写入路由</strong>：业务 SDK 代码只指定 Topic 名称，但传入 <code>service_name</code> 作为路由 Key。所有 <code>&quot;order-service&quot;</code> 的异常经哈希取模后全部落入 <code>Partition 1</code> 并按单调递增的 Offset 顺序追加，严格保留了同一服务报错的先后因果；<code>&quot;user-service&quot;</code> 则落入 <code>Partition 3</code>，互不阻塞。</li>
+<li><strong>消费并行度</strong>：下游告警服务启动 2 台机器组成 <code>alert-group</code> 订阅该 Topic，Kafka 自动将 4 个分区均分（每台机器独占 2 个分区）。若大促异常暴增，最多可将消费者扩容至 <strong>4 台</strong>（每台独占 1 个分区）；若扩容到第 5 台，多出的机器将因分不到分区而闲置。</li>
+</ul>
+<hr>
+<h2 id="三、-双层选主机制：为什么分区不直接跑-Raft？"><a href="#三、-双层选主机制：为什么分区不直接跑-Raft？" class="headerlink" title="三、 双层选主机制：为什么分区不直接跑 Raft？"></a>三、 双层选主机制：为什么分区不直接跑 Raft？</h2><p>Kafka 集群的“选 Leader”分为两个完全不同的层级：</p>
+<h3 id="1-第一层：集群大脑（Controller）的选举"><a href="#1-第一层：集群大脑（Controller）的选举" class="headerlink" title="1. 第一层：集群大脑（Controller）的选举"></a>1. 第一层：集群大脑（Controller）的选举</h3><p>在 ZK 模式下依靠抢占临时节点先到先得；在现代 KRaft 模式下，独立的 Controller 节点组通过标准 <strong>Raft 投票（过半同意）</strong> 选出唯一的 Active Controller。</p>
+<h3 id="2-第二层：分区副本（Partition）的选举"><a href="#2-第二层：分区副本（Partition）的选举" class="headerlink" title="2. 第二层：分区副本（Partition）的选举"></a>2. 第二层：分区副本（Partition）的选举</h3><p><strong>Kafka 的分区选主既不是副本间互相投票，也不是跑 Raft，而是由 Active Controller 直接“钦定”：</strong></p>
+<ol>
+<li><strong>感知故障</strong>：Controller 通过心跳超时发现某台 Broker 离线。</li>
+<li><strong>筛选与钦定</strong>：Controller 查看受影响分区的分配副本列表（AR），按照创建时轮询打散的静态顺序，挑出<strong>第一个依然存活且在 ISR 集合中的副本</strong>作为新 Leader（天然保持集群负载均衡）。</li>
+<li><strong>纪元防脑裂</strong>：Controller 将该分区的 <strong>Leader Epoch（任期版本号）加 1</strong> 并广播给全集群。旧 Leader 即使网络恢复，也会因 Epoch 过期自动退位，彻底杜绝双主脑裂。</li>
+<li><strong>CAP 边界权衡</strong>：若极端情况下 ISR 副本全挂，只剩数据落后的非同步副本（OSR），默认配置 <code>unclean.leader.election.enable = false</code> 会宁可暂停该分区服务（保数据不丢 &#x2F; CP 倾向），也绝不提拔落后副本上位。</li>
+</ol>
+<blockquote>
+<p><strong>架构师追问：为什么分区不直接用 Raft 投票？</strong><br>一个中型 Kafka 集群动辄承载数万甚至十几万个 Partition。若每个 Partition 独立运行 Raft，海量节点间每秒互发心跳与投票会瞬间引发网络风暴。通过中心化的 Controller 统一决策，一台机器宕机涉及的数千个分区切换可打包成<strong>一次批量元数据指令</strong>下发，将故障恢复压缩至毫秒级。</p>
+</blockquote>
+<hr>
+<h2 id="四、-单机百万级-QPS-的秘密：四大高性能引擎"><a href="#四、-单机百万级-QPS-的秘密：四大高性能引擎" class="headerlink" title="四、 单机百万级 QPS 的秘密：四大高性能引擎"></a>四、 单机百万级 QPS 的秘密：四大高性能引擎</h2><p>Kafka 能够以普通商用硬件跑出百万级吞吐，核心秘诀在于<strong>顺应操作系统与磁盘的物理特性</strong>：</p>
+<ol>
+<li><strong>磁盘顺序写 + OS Page Cache</strong>：每个 Partition 仅在文件末尾顺序追加，省去磁盘寻道开销，吞吐媲美内存随机写。同时 Kafka 刻意不在 JVM 堆内缓存海量消息（规避 Full GC 停顿），而是直接写入操作系统的 <strong>Page Cache</strong> 即返回成功，消费者拉取热数据时直接命中内存页缓存。</li>
+<li><strong><code>sendfile</code> 零拷贝（Zero-Copy）</strong>：传统文件发送需经历“磁盘 ➔ 内核 Page Cache ➔ 用户态内存 ➔ 内核 Socket 缓冲区 ➔ 网卡”共 4 次拷贝。Kafka 调用 Linux <code>sendfile()</code>，让数据从 <strong>Page Cache 直接通过 DMA 引擎送入网卡</strong>，绕开用户态搬运，CPU 开销与延迟大幅下降。</li>
+<li><strong>端到端攒批与压缩</strong>：Producer 在内存中按分区将成百上千条小消息打包成 <code>RecordBatch</code> 并整体压缩（如 <code>LZ4</code> &#x2F; <code>Zstd</code>），Broker <strong>不解压直接原样落盘</strong>，Consumer 拉取后再批量解压，同时省下网络带宽与磁盘 I&#x2F;O。</li>
+<li><strong>多分区无锁并行 + <code>mmap</code> 稀疏索引</strong>：多分区分散在不同 Broker 上无锁并行读写；每个日志分段配备体积极小的稀疏索引（<code>.index</code>），通过 <code>mmap</code> 内存映射配合二分查找，瞬间在百 GB 日志中定位目标 Offset。</li>
+</ol>
+<hr>
+<h2 id="五、-生产级可靠性闭环：不丢消息与不重复消费"><a href="#五、-生产级可靠性闭环：不丢消息与不重复消费" class="headerlink" title="五、 生产级可靠性闭环：不丢消息与不重复消费"></a>五、 生产级可靠性闭环：不丢消息与不重复消费</h2><p>在分布式网络环境下，行业标准做法是：<strong>先用“至少一次（At-Least-Once）”保底不丢消息，再用“幂等去重”消除重试带来的重复</strong>。</p>
+<h3 id="1-端到端“不丢消息”的三道防线"><a href="#1-端到端“不丢消息”的三道防线" class="headerlink" title="1. 端到端“不丢消息”的三道防线"></a>1. 端到端“不丢消息”的三道防线</h3><ul>
+<li><strong>生产端（Producer）</strong>：设置 <strong><code>acks = all</code></strong>，要求 Leader 和所有 ISR 副本全部写入完成后才返回成功；配合异步回调与自动重试，重试耗尽则落盘本地降级文件等待补发。</li>
+<li><strong>服务端（Broker）</strong>：配置 <strong><code>replication.factor = 3</code></strong> 且 <strong><code>min.insync.replicas = 2</code></strong>，确保每条消息在返回成功前物理上至少落盘在 2 台不同机器上；同时关闭脏选举（<code>unclean.leader.election.enable = false</code>）。</li>
+<li><strong>消费端（Consumer）</strong>：关闭自动提交（<code>enable.auto.commit = false</code>），严格遵循“先完成业务处理与落盘，最后一步再手动 <code>commitSync()</code> 提交 Offset”的铁律。</li>
+</ul>
+<h3 id="2-端到端“不重复消费”的两层去重"><a href="#2-端到端“不重复消费”的两层去重" class="headerlink" title="2. 端到端“不重复消费”的两层去重"></a>2. 端到端“不重复消费”的两层去重</h3><ul>
+<li><strong>写入阶段去重（原生幂等性）</strong>：开启 <code>enable.idempotence = true</code>。Kafka 为每个 Producer 分配唯一 <code>PID</code>，并为发往每个分区的消息附上单调递增的序列号（<code>Sequence Number</code>），Broker 自动拦截并丢弃因网络超时重传的重复序列号消息。</li>
+<li><strong>消费阶段去重（业务侧幂等）</strong>：业务事件生成时绑定全局唯一 <code>event_id</code>。消费者处理前先向 Redis 执行原子占坑指令 <code>SET alert_dedup:{event_id} 1 NX EX 86400</code>，只有抢占成功的请求才触发下游告警或核心状态变更，从根本上杜绝重平衡或节点重启导致的重复执行。</li>
+</ul>
+<hr>
+<p>从控制面与数据面的解耦，到榨干 Linux 内核的零拷贝与 Page Cache，再到“多副本确认 + 业务幂等”的可靠性闭环，Kafka 的每一处设计都在向我们展示：顶级的分布式系统架构，从来不是堆砌复杂的算法，而是对硬件物理边界的深刻洞察与精准权衡。</p>
+
+      
+    </div>
+    <footer class="article-footer">
+      <a data-url="https://busymoon.github.io/2026/11/28/kafka-deep-dive/" data-id="cuidyJUomzU9xs0sXPulrLdA3" data-title="深入浅出 Apache Kafka：从核心架构到百万级高吞吐与端到端可靠性实战" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      
+      
+      
+  <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Kafka/" rel="tag">Kafka</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" rel="tag">分布式系统</a></li></ul>
+
+    </footer>
+  </div>
+  
+</article>
+
+
+
+  
     <article id="post-day9-1" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
   <div class="article-meta">
     <a href="/2026/09/29/day9-1/" class="article-date">
@@ -180,7 +310,7 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/29/day9-1/" data-id="cuidwl-OZFFAWKxae2qY4u7aH" data-title="" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      <a data-url="https://busymoon.github.io/2026/09/29/day9-1/" data-id="cuidAcMIP-FKkdHxloXZB6euj" data-title="" class="article-share-link"><span class="fa fa-share">Share</span></a>
       
       
       
@@ -309,7 +439,7 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/29/page-cache-and-elasticsearch/" data-id="cuidFxqFb9x65BXD7lLv_DKTd" data-title="从 Page Cache 到 Elasticsearch：操作系统缓存与近实时写入的本质" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      <a data-url="https://busymoon.github.io/2026/09/29/page-cache-and-elasticsearch/" data-id="cuidd13s8VNYsY6s5T9WTHQJi" data-title="从 Page Cache 到 Elasticsearch：操作系统缓存与近实时写入的本质" class="article-share-link"><span class="fa fa-share">Share</span></a>
       
       
       
@@ -379,7 +509,7 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/29/redis-three-classic-scenarios/" data-id="cuid3orfUWPYCAg9fLaQLgDTx" data-title="Redis 三大经典场景：分布式锁 / 秒杀扣减 / 实时排行榜" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      <a data-url="https://busymoon.github.io/2026/09/29/redis-three-classic-scenarios/" data-id="cuiddZPuSxn1qo-eELf0RH1wo" data-title="Redis 三大经典场景：分布式锁 / 秒杀扣减 / 实时排行榜" class="article-share-link"><span class="fa fa-share">Share</span></a>
       
       
       
@@ -661,7 +791,7 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/29/count-min-sketch/" data-id="cuidRq2xttHi8g2RIYlglQDzM" data-title="什么是 Count-Min Sketch？" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      <a data-url="https://busymoon.github.io/2026/09/29/count-min-sketch/" data-id="cuidAzCcsfh-krkWSMgXEy1nD" data-title="什么是 Count-Min Sketch？" class="article-share-link"><span class="fa fa-share">Share</span></a>
       
       
       
@@ -957,7 +1087,7 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/29/day9-3/" data-id="cuid3dZwAvfx4NKLXAcebuT4C" data-title="Day9 - 案例 1 · 第二课：ReAct 的结构性缺陷" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      <a data-url="https://busymoon.github.io/2026/09/29/day9-3/" data-id="cuid-JQlyoFxLnj6znqIPL11h" data-title="Day9 - 案例 1 · 第二课：ReAct 的结构性缺陷" class="article-share-link"><span class="fa fa-share">Share</span></a>
       
       
       
@@ -1502,7 +1632,7 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/18/day8_2/" data-id="cuidokbugvMiSsMfLyPL9USPl" data-title="从 Crawl4AI 理解 Agent：从抓取结果到动态规划" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      <a data-url="https://busymoon.github.io/2026/09/18/day8_2/" data-id="cuidmgDOCKWhWcLU2EU1Z4DW3" data-title="从 Crawl4AI 理解 Agent：从抓取结果到动态规划" class="article-share-link"><span class="fa fa-share">Share</span></a>
       
       
       
@@ -1771,7 +1901,7 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/16/day7-agent-design/" data-id="cuidBWkHyFHQLLnp8pkuzFBHW" data-title="Day7 - Agent Design" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      <a data-url="https://busymoon.github.io/2026/09/16/day7-agent-design/" data-id="cuidVEJziBD1h2ZuzHBjyv15s" data-title="Day7 - Agent Design" class="article-share-link"><span class="fa fa-share">Share</span></a>
       
       
       
@@ -2020,7 +2150,7 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/16/day7-agent-scope/" data-id="cuidtH8fhxI9SbXpoBIJXFUbU" data-title="Day7 - Agent Scope" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      <a data-url="https://busymoon.github.io/2026/09/16/day7-agent-scope/" data-id="cuidCmgEMIQ2Oj1k8S-sRiKPc" data-title="Day7 - Agent Scope" class="article-share-link"><span class="fa fa-share">Share</span></a>
       
       
       
@@ -2317,396 +2447,11 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/15/day6/" data-id="cuidU3OV75Vx35-akcHC3Viq-" data-title="Day6 - Agent 动作选择" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      <a data-url="https://busymoon.github.io/2026/09/15/day6/" data-id="cuidOl0HwBqK4AmXEbIOhV6LK" data-title="Day6 - Agent 动作选择" class="article-share-link"><span class="fa fa-share">Share</span></a>
       
       
       
   <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Decision/" rel="tag">Decision</a></li></ul>
-
-    </footer>
-  </div>
-  
-</article>
-
-
-
-  
-    <article id="post-day5-agent code explained" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
-  <div class="article-meta">
-    <a href="/2026/09/14/day5-agent%20code%20explained/" class="article-date">
-  <time class="dt-published" datetime="2026-09-14T02:00:00.000Z" itemprop="datePublished">2026-09-14</time>
-</a>
-    
-  </div>
-  <div class="article-inner">
-    
-    
-      <header class="article-header">
-        
-  
-    <h1 itemprop="name">
-      <a class="p-name article-title" href="/2026/09/14/day5-agent%20code%20explained/">Day5 - Agent 代码逐行解析</a>
-    </h1>
-  
-
-      </header>
-    
-    <div class="e-content article-entry" itemprop="articleBody">
-      
-        <p>可以。最适合你现在这个阶段的，不是直接看 LangChain、AutoGen 这种框架代码，而是先看一个<strong>不依赖框架的真实 Agent 实现</strong>。这样你能明确看到：</p>
-<blockquote>
-<p>Workflow、Plan、Observe、State、Policy、Knowledge、Memory、Decision、Action、Tool 到底落在代码的什么地方，以及它们怎么互相影响。</p>
-</blockquote>
-<p>我们就用你很熟悉的场景：</p>
-<blockquote>
-<p><strong>XPath 自动修复 Agent</strong></p>
-</blockquote>
-<hr>
-<h2 id="1-先看整个程序结构"><a href="#1-先看整个程序结构" class="headerlink" title="1. 先看整个程序结构"></a>1. 先看整个程序结构</h2><p>假设任务是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">目标：</span><br><span class="line">某个新闻页面原来的正文 XPath 失效了，</span><br><span class="line">Agent 自动重新生成 XPath，并验证它。</span><br></pre></td></tr></table></figure>
-
-<p>真实 Agent 可以抽象成：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">while</span> <span class="keyword">not</span> finished:</span><br><span class="line"></span><br><span class="line">    observation = observe()</span><br><span class="line"></span><br><span class="line">    state = update_state(state, observation)</span><br><span class="line"></span><br><span class="line">    decision = decide(</span><br><span class="line">        state=state,</span><br><span class="line">        policy=policy,</span><br><span class="line">        knowledge=knowledge,</span><br><span class="line">        memory=memory</span><br><span class="line">    )</span><br><span class="line"></span><br><span class="line">    result = act(decision)</span><br><span class="line"></span><br><span class="line">    memory.append(result)</span><br></pre></td></tr></table></figure>
-
-<p>你现在学的几乎所有概念，都在这几行里：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">Observe</span><br><span class="line">   ↓</span><br><span class="line">State</span><br><span class="line">   ↓</span><br><span class="line">Policy + Knowledge + Memory</span><br><span class="line">   ↓</span><br><span class="line">Decision</span><br><span class="line">   ↓</span><br><span class="line">Action</span><br><span class="line">   ↓</span><br><span class="line">Tool</span><br><span class="line">   ↓</span><br><span class="line">Observation</span><br></pre></td></tr></table></figure>
-
-<p>下面把它真正写出来。</p>
-<hr>
-<h1 id="2-State：Agent-当前到底处于什么状态"><a href="#2-State：Agent-当前到底处于什么状态" class="headerlink" title="2. State：Agent 当前到底处于什么状态"></a>2. State：Agent 当前到底处于什么状态</h1><p>先定义 State。</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">from</span> dataclasses <span class="keyword">import</span> dataclass, field</span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="meta">@dataclass</span></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">AgentState</span>:</span><br><span class="line">    url: <span class="built_in">str</span></span><br><span class="line">    old_xpath: <span class="built_in">str</span></span><br><span class="line"></span><br><span class="line">    html: <span class="built_in">str</span> | <span class="literal">None</span> = <span class="literal">None</span></span><br><span class="line"></span><br><span class="line">    current_xpath: <span class="built_in">str</span> | <span class="literal">None</span> = <span class="literal">None</span></span><br><span class="line"></span><br><span class="line">    matched_nodes: <span class="built_in">int</span> | <span class="literal">None</span> = <span class="literal">None</span></span><br><span class="line">    text_length: <span class="built_in">int</span> | <span class="literal">None</span> = <span class="literal">None</span></span><br><span class="line"></span><br><span class="line">    retry_count: <span class="built_in">int</span> = <span class="number">0</span></span><br><span class="line"></span><br><span class="line">    status: <span class="built_in">str</span> = <span class="string">&quot;INIT&quot;</span></span><br><span class="line"></span><br><span class="line">    finished: <span class="built_in">bool</span> = <span class="literal">False</span></span><br><span class="line"></span><br><span class="line">    result: <span class="built_in">dict</span> | <span class="literal">None</span> = <span class="literal">None</span></span><br></pre></td></tr></table></figure>
-
-<p>比如运行一段时间后：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">state = AgentState(</span><br><span class="line">    url=<span class="string">&quot;https://example.com/news/123&quot;</span>,</span><br><span class="line">    old_xpath=<span class="string">&quot;//div[@class=&#x27;article&#x27;]&quot;</span>,</span><br><span class="line">)</span><br><span class="line"></span><br><span class="line">state.status = <span class="string">&quot;XPATH_INVALID&quot;</span></span><br><span class="line">state.matched_nodes = <span class="number">0</span></span><br><span class="line">state.retry_count = <span class="number">1</span></span><br></pre></td></tr></table></figure>
-
-<p>这就是你之前学的：</p>
-<blockquote>
-<p><strong>State &#x3D; Agent 现在是什么状态。</strong></p>
-</blockquote>
-<p>注意 State 不是“刚才发生了什么”。</p>
-<p>而是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">经过历史操作以后，</span><br><span class="line">Agent 当前整体处于什么状态。</span><br></pre></td></tr></table></figure>
-
-<hr>
-<h1 id="3-Tool：Agent-能使用什么工具"><a href="#3-Tool：Agent-能使用什么工具" class="headerlink" title="3. Tool：Agent 能使用什么工具"></a>3. Tool：Agent 能使用什么工具</h1><p>我们准备几个工具。</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">BrowserTool</span>:</span><br><span class="line"></span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">fetch</span>(<span class="params">self, url: <span class="built_in">str</span></span>) -&gt; <span class="built_in">str</span>:</span><br><span class="line">        <span class="string">&quot;&quot;&quot;</span></span><br><span class="line"><span class="string">        实际项目里可以使用 requests / Playwright。</span></span><br><span class="line"><span class="string">        &quot;&quot;&quot;</span></span><br><span class="line">        <span class="built_in">print</span>(<span class="string">f&quot;fetch page: <span class="subst">&#123;url&#125;</span>&quot;</span>)</span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;&quot;&quot;</span></span><br><span class="line"><span class="string">        &lt;html&gt;</span></span><br><span class="line"><span class="string">            &lt;body&gt;</span></span><br><span class="line"><span class="string">                &lt;article class=&quot;news-content&quot;&gt;</span></span><br><span class="line"><span class="string">                    &lt;p&gt;This is article content...&lt;/p&gt;</span></span><br><span class="line"><span class="string">                &lt;/article&gt;</span></span><br><span class="line"><span class="string">            &lt;/body&gt;</span></span><br><span class="line"><span class="string">        &lt;/html&gt;</span></span><br><span class="line"><span class="string">        &quot;&quot;&quot;</span></span><br></pre></td></tr></table></figure>
-
-<p>这是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Tool = Browser</span><br></pre></td></tr></table></figure>
-
-<p>再来一个 XPath Tool：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">XPathTool</span>:</span><br><span class="line"></span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">test</span>(<span class="params">self, html: <span class="built_in">str</span>, xpath: <span class="built_in">str</span></span>) -&gt; <span class="built_in">dict</span>:</span><br><span class="line"></span><br><span class="line">        <span class="comment"># 实际项目可以使用 lxml</span></span><br><span class="line">        <span class="comment"># 这里只简化演示</span></span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> xpath == <span class="string">&quot;//article[@class=&#x27;news-content&#x27;]&quot;</span>:</span><br><span class="line">            <span class="keyword">return</span> &#123;</span><br><span class="line">                <span class="string">&quot;matched_nodes&quot;</span>: <span class="number">1</span>,</span><br><span class="line">                <span class="string">&quot;text_length&quot;</span>: <span class="number">3200</span></span><br><span class="line">            &#125;</span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> &#123;</span><br><span class="line">            <span class="string">&quot;matched_nodes&quot;</span>: <span class="number">0</span>,</span><br><span class="line">            <span class="string">&quot;text_length&quot;</span>: <span class="number">0</span></span><br><span class="line">        &#125;</span><br></pre></td></tr></table></figure>
-
-<p>再有一个 LLM Tool：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">LLMTool</span>:</span><br><span class="line"></span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">generate_xpath</span>(<span class="params">self, html: <span class="built_in">str</span>, old_xpath: <span class="built_in">str</span></span>) -&gt; <span class="built_in">str</span>:</span><br><span class="line"></span><br><span class="line">        <span class="comment"># 实际这里调用 LLM API</span></span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;//article[@class=&#x27;news-content&#x27;]&quot;</span></span><br></pre></td></tr></table></figure>
-
-<p>现在我们有：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">BrowserTool</span><br><span class="line">XPathTool</span><br><span class="line">LLMTool</span><br></pre></td></tr></table></figure>
-
-<p>这些都只是：</p>
-<blockquote>
-<p><strong>Tool &#x3D; Agent 能使用的能力。</strong></p>
-</blockquote>
-<p>它们本身不决定：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">什么时候调用？</span><br><span class="line">为什么调用？</span><br><span class="line">下一步调用谁？</span><br></pre></td></tr></table></figure>
-
-<p>这些不是 Tool 的职责。</p>
-<hr>
-<h1 id="4-Action：对-Tool-的一次具体调用"><a href="#4-Action：对-Tool-的一次具体调用" class="headerlink" title="4. Action：对 Tool 的一次具体调用"></a>4. Action：对 Tool 的一次具体调用</h1><p>例如：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">html = browser.fetch(state.url)</span><br></pre></td></tr></table></figure>
-
-<p>这是一个：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Action</span><br></pre></td></tr></table></figure>
-
-<p>而：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">browser</span><br></pre></td></tr></table></figure>
-
-<p>是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Tool</span><br></pre></td></tr></table></figure>
-
-<p>所以：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">Tool = Browser</span><br><span class="line"></span><br><span class="line">Action = Browser.fetch(url)</span><br></pre></td></tr></table></figure>
-
-<p>再比如：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">result = xpath_tool.test(</span><br><span class="line">    state.html,</span><br><span class="line">    state.current_xpath</span><br><span class="line">)</span><br></pre></td></tr></table></figure>
-
-<p>这里：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">XPathTool</span><br></pre></td></tr></table></figure>
-
-<p>是 Tool。</p>
-<p>而：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">test(xpath)</span><br></pre></td></tr></table></figure>
-
-<p>是 Action。</p>
-<hr>
-<h1 id="5-Observation：Tool-执行以后发生了什么"><a href="#5-Observation：Tool-执行以后发生了什么" class="headerlink" title="5. Observation：Tool 执行以后发生了什么"></a>5. Observation：Tool 执行以后发生了什么</h1><p>比如：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">result = xpath_tool.test(</span><br><span class="line">    state.html,</span><br><span class="line">    state.old_xpath</span><br><span class="line">)</span><br></pre></td></tr></table></figure>
-
-<p>得到：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">&#123;</span><br><span class="line">    <span class="string">&quot;matched_nodes&quot;</span>: <span class="number">0</span>,</span><br><span class="line">    <span class="string">&quot;text_length&quot;</span>: <span class="number">0</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-
-<p>这个结果，在 Agent 眼里叫：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Observation</span><br></pre></td></tr></table></figure>
-
-<p>所以可以设计一个 Observation：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@dataclass</span></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">Observation</span>:</span><br><span class="line">    <span class="built_in">type</span>: <span class="built_in">str</span></span><br><span class="line">    data: <span class="built_in">dict</span></span><br></pre></td></tr></table></figure>
-
-<p>比如：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">observation = Observation(</span><br><span class="line">    <span class="built_in">type</span>=<span class="string">&quot;XPATH_TEST_RESULT&quot;</span>,</span><br><span class="line">    data=&#123;</span><br><span class="line">        <span class="string">&quot;matched_nodes&quot;</span>: <span class="number">0</span>,</span><br><span class="line">        <span class="string">&quot;text_length&quot;</span>: <span class="number">0</span></span><br><span class="line">    &#125;</span><br><span class="line">)</span><br></pre></td></tr></table></figure>
-
-<p>这句话非常关键：</p>
-<blockquote>
-<p>Tool Result 是程序层面的返回值；进入 Agent 认知系统以后，它成为 Observation。</p>
-</blockquote>
-<p>于是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">Tool</span><br><span class="line">↓</span><br><span class="line">Tool Result</span><br><span class="line">↓</span><br><span class="line">Observation</span><br></pre></td></tr></table></figure>
-
-<hr>
-<h1 id="6-Observation-怎么改变-State"><a href="#6-Observation-怎么改变-State" class="headerlink" title="6. Observation 怎么改变 State"></a>6. Observation 怎么改变 State</h1><p>现在实现：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">update_state</span>(<span class="params"></span></span><br><span class="line"><span class="params">    state: AgentState,</span></span><br><span class="line"><span class="params">    observation: Observation</span></span><br><span class="line"><span class="params"></span>) -&gt; AgentState:</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> observation.<span class="built_in">type</span> == <span class="string">&quot;PAGE_FETCHED&quot;</span>:</span><br><span class="line"></span><br><span class="line">        state.html = observation.data[<span class="string">&quot;html&quot;</span>]</span><br><span class="line"></span><br><span class="line">        state.status = <span class="string">&quot;PAGE_READY&quot;</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">elif</span> observation.<span class="built_in">type</span> == <span class="string">&quot;XPATH_TEST_RESULT&quot;</span>:</span><br><span class="line"></span><br><span class="line">        state.matched_nodes = observation.data[<span class="string">&quot;matched_nodes&quot;</span>]</span><br><span class="line"></span><br><span class="line">        state.text_length = observation.data[<span class="string">&quot;text_length&quot;</span>]</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> state.matched_nodes == <span class="number">1</span>:</span><br><span class="line">            state.status = <span class="string">&quot;XPATH_VALID&quot;</span></span><br><span class="line"></span><br><span class="line">        <span class="keyword">elif</span> state.matched_nodes == <span class="number">0</span>:</span><br><span class="line">            state.status = <span class="string">&quot;XPATH_INVALID&quot;</span></span><br><span class="line"></span><br><span class="line">        <span class="keyword">else</span>:</span><br><span class="line">            state.status = <span class="string">&quot;XPATH_TOO_BROAD&quot;</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">elif</span> observation.<span class="built_in">type</span> == <span class="string">&quot;XPATH_GENERATED&quot;</span>:</span><br><span class="line"></span><br><span class="line">        state.current_xpath = observation.data[<span class="string">&quot;xpath&quot;</span>]</span><br><span class="line"></span><br><span class="line">        state.status = <span class="string">&quot;XPATH_GENERATED&quot;</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> state</span><br></pre></td></tr></table></figure>
-
-<p>这里你就能真正看到：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">Observation</span><br><span class="line">        ↓</span><br><span class="line">update_state()</span><br><span class="line">        ↓</span><br><span class="line">State</span><br></pre></td></tr></table></figure>
-
-<p>例如：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">Observation:</span><br><span class="line"></span><br><span class="line">matched_nodes = 0</span><br></pre></td></tr></table></figure>
-
-<p>经过：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">update_state()</span><br></pre></td></tr></table></figure>
-
-<p>变成：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">State:</span><br><span class="line"></span><br><span class="line">status = XPATH_INVALID</span><br></pre></td></tr></table></figure>
-
-<p>所以：</p>
-<blockquote>
-<p><strong>Observation 是事实。</strong></p>
-</blockquote>
-<blockquote>
-<p><strong>State 是对事实处理之后得到的当前状态。</strong></p>
-</blockquote>
-<hr>
-<h1 id="7-Policy：在什么情况下应该怎么做"><a href="#7-Policy：在什么情况下应该怎么做" class="headerlink" title="7. Policy：在什么情况下应该怎么做"></a>7. Policy：在什么情况下应该怎么做</h1><p>现在定义规则：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">Policy</span>:</span><br><span class="line"></span><br><span class="line">    MAX_RETRY = <span class="number">3</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">can_retry</span>(<span class="params">self, state: AgentState</span>) -&gt; <span class="built_in">bool</span>:</span><br><span class="line">        <span class="keyword">return</span> state.retry_count &lt; <span class="variable language_">self</span>.MAX_RETRY</span><br><span class="line"></span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">xpath_is_too_broad</span>(<span class="params">self, state: AgentState</span>) -&gt; <span class="built_in">bool</span>:</span><br><span class="line">        <span class="keyword">return</span> (</span><br><span class="line">            state.matched_nodes <span class="keyword">is</span> <span class="keyword">not</span> <span class="literal">None</span></span><br><span class="line">            <span class="keyword">and</span> state.matched_nodes &gt; <span class="number">5</span></span><br><span class="line">        )</span><br></pre></td></tr></table></figure>
-
-<p>这里：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">MAX_RETRY = <span class="number">3</span></span><br></pre></td></tr></table></figure>
-
-<p>属于 Policy。</p>
-<p>以及：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">matched_nodes &gt; <span class="number">5</span></span><br></pre></td></tr></table></figure>
-
-<p>属于 Policy。</p>
-<p>它们表达的是：</p>
-<blockquote>
-<p>在什么条件下，应该采取什么行为。</p>
-</blockquote>
-<p>注意 Policy <strong>没有执行 Tool</strong>。</p>
-<p>它只是提供规则。</p>
-<hr>
-<h1 id="8-Knowledge：Agent-知道哪些领域知识"><a href="#8-Knowledge：Agent-知道哪些领域知识" class="headerlink" title="8. Knowledge：Agent 知道哪些领域知识"></a>8. Knowledge：Agent 知道哪些领域知识</h1><p>假设我们给 Agent 一些知识：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">KNOWLEDGE = <span class="string">&quot;&quot;&quot;</span></span><br><span class="line"><span class="string">新闻正文 XPath 的经验：</span></span><br><span class="line"><span class="string"></span></span><br><span class="line"><span class="string">1. 正文通常只有一个主要节点。</span></span><br><span class="line"><span class="string">2. article 标签通常比 div 更稳定。</span></span><br><span class="line"><span class="string">3. class 中 content、article、body 等词经常表示正文。</span></span><br><span class="line"><span class="string">4. 不要优先使用动态生成的 class。</span></span><br><span class="line"><span class="string">5. XPath 应尽量避免绝对路径。</span></span><br><span class="line"><span class="string">&quot;&quot;&quot;</span></span><br></pre></td></tr></table></figure>
-
-<p>这就是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Knowledge</span><br></pre></td></tr></table></figure>
-
-<p>它不是当前任务发生过的东西。</p>
-<p>而是：</p>
-<blockquote>
-<p>Agent 对这个领域“知道什么”。</p>
-</blockquote>
-<hr>
-<h1 id="9-Memory：过去发生过什么"><a href="#9-Memory：过去发生过什么" class="headerlink" title="9. Memory：过去发生过什么"></a>9. Memory：过去发生过什么</h1><p>定义 Memory：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">Memory</span>:</span><br><span class="line"></span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">__init__</span>(<span class="params">self</span>):</span><br><span class="line">        <span class="variable language_">self</span>.records = []</span><br><span class="line"></span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">add</span>(<span class="params">self, record</span>):</span><br><span class="line">        <span class="variable language_">self</span>.records.append(record)</span><br><span class="line"></span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">get_recent</span>(<span class="params">self, n=<span class="number">5</span></span>):</span><br><span class="line">        <span class="keyword">return</span> <span class="variable language_">self</span>.records[-n:]</span><br></pre></td></tr></table></figure>
-
-<p>Agent 第一次失败：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">memory.add(&#123;</span><br><span class="line">    <span class="string">&quot;xpath&quot;</span>: <span class="string">&quot;//div[@class=&#x27;article&#x27;]&quot;</span>,</span><br><span class="line">    <span class="string">&quot;result&quot;</span>: <span class="string">&quot;0 nodes&quot;</span></span><br><span class="line">&#125;)</span><br></pre></td></tr></table></figure>
-
-<p>第二次生成：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">memory.add(&#123;</span><br><span class="line">    <span class="string">&quot;xpath&quot;</span>: <span class="string">&quot;//div[contains(@class,&#x27;content&#x27;)]&quot;</span>,</span><br><span class="line">    <span class="string">&quot;result&quot;</span>: <span class="string">&quot;17 nodes&quot;</span></span><br><span class="line">&#125;)</span><br></pre></td></tr></table></figure>
-
-<p>这些属于：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Memory</span><br></pre></td></tr></table></figure>
-
-<p>因为它们代表：</p>
-<blockquote>
-<p>这个 Agent &#x2F; 这个任务之前发生过什么。</p>
-</blockquote>
-<p>于是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">Knowledge:</span><br><span class="line">article 通常是正文标签</span><br><span class="line"></span><br><span class="line">Memory:</span><br><span class="line">刚才 //div[contains(...)] 匹配了17个节点</span><br></pre></td></tr></table></figure>
-
-<p>这是两个完全不同的东西。</p>
-<hr>
-<h1 id="10-Decision：根据当前状态决定下一步"><a href="#10-Decision：根据当前状态决定下一步" class="headerlink" title="10. Decision：根据当前状态决定下一步"></a>10. Decision：根据当前状态决定下一步</h1><p>现在是 Agent 最核心的一部分：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">decide</span>(<span class="params"></span></span><br><span class="line"><span class="params">    state: AgentState,</span></span><br><span class="line"><span class="params">    policy: Policy</span></span><br><span class="line"><span class="params"></span>) -&gt; <span class="built_in">str</span>:</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> state.status == <span class="string">&quot;INIT&quot;</span>:</span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;FETCH_PAGE&quot;</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> state.status == <span class="string">&quot;PAGE_READY&quot;</span>:</span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;TEST_OLD_XPATH&quot;</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> state.status == <span class="string">&quot;XPATH_INVALID&quot;</span>:</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> policy.can_retry(state):</span><br><span class="line">            <span class="keyword">return</span> <span class="string">&quot;GENERATE_XPATH&quot;</span></span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;FAIL&quot;</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> state.status == <span class="string">&quot;XPATH_TOO_BROAD&quot;</span>:</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> policy.can_retry(state):</span><br><span class="line">            <span class="keyword">return</span> <span class="string">&quot;GENERATE_STRICTER_XPATH&quot;</span></span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;FAIL&quot;</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> state.status == <span class="string">&quot;XPATH_GENERATED&quot;</span>:</span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;TEST_NEW_XPATH&quot;</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> state.status == <span class="string">&quot;XPATH_VALID&quot;</span>:</span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;SUCCESS&quot;</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> <span class="string">&quot;UNKNOWN&quot;</span></span><br></pre></td></tr></table></figure>
-
-<p>这里你可以非常清楚看到：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">State</span><br><span class="line">+</span><br><span class="line">Policy</span><br><span class="line">↓</span><br><span class="line">Decision</span><br></pre></td></tr></table></figure>
-
-<p>例如：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">State:</span><br><span class="line">XPATH_INVALID</span><br><span class="line"></span><br><span class="line">Policy:</span><br><span class="line">retry_count &lt; 3</span><br></pre></td></tr></table></figure>
-
-<p>得到：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">Decision:</span><br><span class="line">GENERATE_XPATH</span><br></pre></td></tr></table></figure>
-
-<p>所以：</p>
-<blockquote>
-<p>Decision 是当前这一刻“到底做什么”。</p>
-</blockquote>
-<hr>
-<h1 id="11-Act：执行-Decision"><a href="#11-Act：执行-Decision" class="headerlink" title="11. Act：执行 Decision"></a>11. Act：执行 Decision</h1><p>接下来实现：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br><span class="line">77</span><br><span class="line">78</span><br><span class="line">79</span><br><span class="line">80</span><br><span class="line">81</span><br><span class="line">82</span><br><span class="line">83</span><br><span class="line">84</span><br><span class="line">85</span><br><span class="line">86</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">act</span>(<span class="params"></span></span><br><span class="line"><span class="params">    decision: <span class="built_in">str</span>,</span></span><br><span class="line"><span class="params">    state: AgentState,</span></span><br><span class="line"><span class="params">    browser: BrowserTool,</span></span><br><span class="line"><span class="params">    xpath_tool: XPathTool,</span></span><br><span class="line"><span class="params">    llm: LLMTool,</span></span><br><span class="line"><span class="params">    memory: Memory</span></span><br><span class="line"><span class="params"></span>) -&gt; Observation:</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> decision == <span class="string">&quot;FETCH_PAGE&quot;</span>:</span><br><span class="line"></span><br><span class="line">        html = browser.fetch(state.url)</span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> Observation(</span><br><span class="line">            <span class="built_in">type</span>=<span class="string">&quot;PAGE_FETCHED&quot;</span>,</span><br><span class="line">            data=&#123;</span><br><span class="line">                <span class="string">&quot;html&quot;</span>: html</span><br><span class="line">            &#125;</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">elif</span> decision == <span class="string">&quot;TEST_OLD_XPATH&quot;</span>:</span><br><span class="line"></span><br><span class="line">        result = xpath_tool.test(</span><br><span class="line">            state.html,</span><br><span class="line">            state.old_xpath</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line">        memory.add(&#123;</span><br><span class="line">            <span class="string">&quot;action&quot;</span>: <span class="string">&quot;TEST_OLD_XPATH&quot;</span>,</span><br><span class="line">            <span class="string">&quot;xpath&quot;</span>: state.old_xpath,</span><br><span class="line">            <span class="string">&quot;result&quot;</span>: result</span><br><span class="line">        &#125;)</span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> Observation(</span><br><span class="line">            <span class="built_in">type</span>=<span class="string">&quot;XPATH_TEST_RESULT&quot;</span>,</span><br><span class="line">            data=result</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">elif</span> decision <span class="keyword">in</span> [</span><br><span class="line">        <span class="string">&quot;GENERATE_XPATH&quot;</span>,</span><br><span class="line">        <span class="string">&quot;GENERATE_STRICTER_XPATH&quot;</span></span><br><span class="line">    ]:</span><br><span class="line"></span><br><span class="line">        xpath = llm.generate_xpath(</span><br><span class="line">            html=state.html,</span><br><span class="line">            old_xpath=state.old_xpath</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line">        state.retry_count += <span class="number">1</span></span><br><span class="line"></span><br><span class="line">        memory.add(&#123;</span><br><span class="line">            <span class="string">&quot;action&quot;</span>: decision,</span><br><span class="line">            <span class="string">&quot;xpath&quot;</span>: xpath</span><br><span class="line">        &#125;)</span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> Observation(</span><br><span class="line">            <span class="built_in">type</span>=<span class="string">&quot;XPATH_GENERATED&quot;</span>,</span><br><span class="line">            data=&#123;</span><br><span class="line">                <span class="string">&quot;xpath&quot;</span>: xpath</span><br><span class="line">            &#125;</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">elif</span> decision == <span class="string">&quot;TEST_NEW_XPATH&quot;</span>:</span><br><span class="line"></span><br><span class="line">        result = xpath_tool.test(</span><br><span class="line">            state.html,</span><br><span class="line">            state.current_xpath</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line">        memory.add(&#123;</span><br><span class="line">            <span class="string">&quot;action&quot;</span>: <span class="string">&quot;TEST_NEW_XPATH&quot;</span>,</span><br><span class="line">            <span class="string">&quot;xpath&quot;</span>: state.current_xpath,</span><br><span class="line">            <span class="string">&quot;result&quot;</span>: result</span><br><span class="line">        &#125;)</span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> Observation(</span><br><span class="line">            <span class="built_in">type</span>=<span class="string">&quot;XPATH_TEST_RESULT&quot;</span>,</span><br><span class="line">            data=result</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line">    <span class="keyword">raise</span> RuntimeError(</span><br><span class="line">        <span class="string">f&quot;unknown decision: <span class="subst">&#123;decision&#125;</span>&quot;</span></span><br><span class="line">    )</span><br></pre></td></tr></table></figure>
-
-<p>所以：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">Decision</span><br><span class="line">   ↓</span><br><span class="line">act()</span><br><span class="line">   ↓</span><br><span class="line">Action</span><br><span class="line">   ↓</span><br><span class="line">Tool</span><br><span class="line">   ↓</span><br><span class="line">Tool Result</span><br><span class="line">   ↓</span><br><span class="line">Observation</span><br></pre></td></tr></table></figure>
-
-<hr>
-<h1 id="12-最关键的一段：Agent-Loop"><a href="#12-最关键的一段：Agent-Loop" class="headerlink" title="12. 最关键的一段：Agent Loop"></a>12. 最关键的一段：Agent Loop</h1><p>现在真正的 Agent 出现了：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br><span class="line">77</span><br><span class="line">78</span><br><span class="line">79</span><br><span class="line">80</span><br><span class="line">81</span><br><span class="line">82</span><br><span class="line">83</span><br><span class="line">84</span><br><span class="line">85</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">run_agent</span>(<span class="params">url: <span class="built_in">str</span>, old_xpath: <span class="built_in">str</span></span>):</span><br><span class="line"></span><br><span class="line">    browser = BrowserTool()</span><br><span class="line">    xpath_tool = XPathTool()</span><br><span class="line">    llm = LLMTool()</span><br><span class="line"></span><br><span class="line">    policy = Policy()</span><br><span class="line">    memory = Memory()</span><br><span class="line"></span><br><span class="line">    state = AgentState(</span><br><span class="line">        url=url,</span><br><span class="line">        old_xpath=old_xpath</span><br><span class="line">    )</span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span> <span class="keyword">not</span> state.finished:</span><br><span class="line"></span><br><span class="line">        <span class="comment"># -------------------------</span></span><br><span class="line">        <span class="comment"># 1. Decide</span></span><br><span class="line">        <span class="comment"># -------------------------</span></span><br><span class="line"></span><br><span class="line">        decision = decide(</span><br><span class="line">            state=state,</span><br><span class="line">            policy=policy</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line">        <span class="built_in">print</span>(</span><br><span class="line">            <span class="string">&quot;STATE:&quot;</span>,</span><br><span class="line">            state.status,</span><br><span class="line">            <span class="string">&quot;DECISION:&quot;</span>,</span><br><span class="line">            decision</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line"></span><br><span class="line">        <span class="comment"># -------------------------</span></span><br><span class="line">        <span class="comment"># 2. Finished?</span></span><br><span class="line">        <span class="comment"># -------------------------</span></span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> decision == <span class="string">&quot;SUCCESS&quot;</span>:</span><br><span class="line"></span><br><span class="line">            state.finished = <span class="literal">True</span></span><br><span class="line"></span><br><span class="line">            state.result = &#123;</span><br><span class="line">                <span class="string">&quot;xpath&quot;</span>: state.current_xpath,</span><br><span class="line">                <span class="string">&quot;status&quot;</span>: <span class="string">&quot;success&quot;</span></span><br><span class="line">            &#125;</span><br><span class="line"></span><br><span class="line">            <span class="keyword">break</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> decision == <span class="string">&quot;FAIL&quot;</span>:</span><br><span class="line"></span><br><span class="line">            state.finished = <span class="literal">True</span></span><br><span class="line"></span><br><span class="line">            state.result = &#123;</span><br><span class="line">                <span class="string">&quot;status&quot;</span>: <span class="string">&quot;failed&quot;</span></span><br><span class="line">            &#125;</span><br><span class="line"></span><br><span class="line">            <span class="keyword">break</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">        <span class="comment"># -------------------------</span></span><br><span class="line">        <span class="comment"># 3. Act</span></span><br><span class="line">        <span class="comment"># -------------------------</span></span><br><span class="line"></span><br><span class="line">        observation = act(</span><br><span class="line">            decision=decision,</span><br><span class="line">            state=state,</span><br><span class="line">            browser=browser,</span><br><span class="line">            xpath_tool=xpath_tool,</span><br><span class="line">            llm=llm,</span><br><span class="line">            memory=memory</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line"></span><br><span class="line">        <span class="comment"># -------------------------</span></span><br><span class="line">        <span class="comment"># 4. Observe → State</span></span><br><span class="line">        <span class="comment"># -------------------------</span></span><br><span class="line"></span><br><span class="line">        state = update_state(</span><br><span class="line">            state,</span><br><span class="line">            observation</span><br><span class="line">        )</span><br><span class="line"></span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> state.result</span><br></pre></td></tr></table></figure>
-
-<p>运行：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">result = run_agent(</span><br><span class="line">    url=<span class="string">&quot;https://example.com/news/123&quot;</span>,</span><br><span class="line">    old_xpath=<span class="string">&quot;//div[@class=&#x27;article&#x27;]&quot;</span></span><br><span class="line">)</span><br><span class="line"></span><br><span class="line"><span class="built_in">print</span>(result)</span><br></pre></td></tr></table></figure>
-
-<p>大概会运行成：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">STATE: INIT</span><br><span class="line">DECISION: FETCH_PAGE</span><br><span class="line"></span><br><span class="line">STATE: PAGE_READY</span><br><span class="line">DECISION: TEST_OLD_XPATH</span><br><span class="line"></span><br><span class="line">STATE: XPATH_INVALID</span><br><span class="line">DECISION: GENERATE_XPATH</span><br><span class="line"></span><br><span class="line">STATE: XPATH_GENERATED</span><br><span class="line">DECISION: TEST_NEW_XPATH</span><br><span class="line"></span><br><span class="line">STATE: XPATH_VALID</span><br><span class="line">DECISION: SUCCESS</span><br></pre></td></tr></table></figure>
-
-<p>最终：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">&#123;</span><br><span class="line">    <span class="string">&quot;xpath&quot;</span>: <span class="string">&quot;//article[@class=&#x27;news-content&#x27;]&quot;</span>,</span><br><span class="line">    <span class="string">&quot;status&quot;</span>: <span class="string">&quot;success&quot;</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-
-<hr>
-<h1 id="13-现在把你学的所有概念映射到代码"><a href="#13-现在把你学的所有概念映射到代码" class="headerlink" title="13. 现在把你学的所有概念映射到代码"></a>13. 现在把你学的所有概念映射到代码</h1><p>这是最重要的一张表。</p>
-<table>
-<thead>
-<tr>
-<th>Agent 概念</th>
-<th>代码里的实现</th>
-</tr>
-</thead>
-<tbody><tr>
-<td>Workflow</td>
-<td><code>获取失败任务 → repair agent → 测试 → 发布</code></td>
-</tr>
-<tr>
-<td>Goal</td>
-<td>修复 XPath</td>
-</tr>
-<tr>
-<td>Plan</td>
-<td>获取页面 → 测试旧 XPath → 生成 → 验证</td>
-</tr>
-<tr>
-<td>State</td>
-<td><code>AgentState</code></td>
-</tr>
-<tr>
-<td>Observe</td>
-<td>获取 Tool Result</td>
-</tr>
-<tr>
-<td>Observation</td>
-<td><code>Observation</code></td>
-</tr>
-<tr>
-<td>Tool</td>
-<td><code>BrowserTool / XPathTool / LLMTool</code></td>
-</tr>
-<tr>
-<td>Action</td>
-<td><code>browser.fetch()</code>、<code>xpath_tool.test()</code></td>
-</tr>
-<tr>
-<td>Policy</td>
-<td><code>Policy</code></td>
-</tr>
-<tr>
-<td>Knowledge</td>
-<td><code>KNOWLEDGE</code></td>
-</tr>
-<tr>
-<td>Memory</td>
-<td><code>Memory.records</code></td>
-</tr>
-<tr>
-<td>Decision</td>
-<td><code>decide()</code></td>
-</tr>
-<tr>
-<td>Agent Loop</td>
-<td><code>while not state.finished</code></td>
-</tr>
-</tbody></table>
-<p>其中真正把 Agent 串起来的是：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">while</span> <span class="keyword">not</span> finished:</span><br><span class="line"></span><br><span class="line">    decision = decide(</span><br><span class="line">        state,</span><br><span class="line">        policy,</span><br><span class="line">        knowledge,</span><br><span class="line">        memory</span><br><span class="line">    )</span><br><span class="line"></span><br><span class="line">    observation = act(</span><br><span class="line">        decision</span><br><span class="line">    )</span><br><span class="line"></span><br><span class="line">    state = update_state(</span><br><span class="line">        state,</span><br><span class="line">        observation</span><br><span class="line">    )</span><br></pre></td></tr></table></figure>
-
-<p>这三步非常重要：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">Decide</span><br><span class="line">↓</span><br><span class="line">Act</span><br><span class="line">↓</span><br><span class="line">Update State</span><br><span class="line">↓</span><br><span class="line">Decide</span><br></pre></td></tr></table></figure>
-
-<hr>
-<h1 id="14-那-Plan-在哪里？"><a href="#14-那-Plan-在哪里？" class="headerlink" title="14. 那 Plan 在哪里？"></a>14. 那 Plan 在哪里？</h1><p>上面的代码其实采用的是一个隐含 Plan：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">获取网页</span><br><span class="line">→ 测试</span><br><span class="line">→ 生成</span><br><span class="line">→ 再测试</span><br></pre></td></tr></table></figure>
-
-<p>更高级的 Agent 可以显式定义 Plan：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@dataclass</span></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">Plan</span>:</span><br><span class="line">    steps: <span class="built_in">list</span>[<span class="built_in">str</span>]</span><br><span class="line">    current_step: <span class="built_in">int</span> = <span class="number">0</span></span><br></pre></td></tr></table></figure>
-
-<p>例如：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">plan = Plan(</span><br><span class="line">    steps=[</span><br><span class="line">        <span class="string">&quot;FETCH_PAGE&quot;</span>,</span><br><span class="line">        <span class="string">&quot;TEST_OLD_XPATH&quot;</span>,</span><br><span class="line">        <span class="string">&quot;GENERATE_XPATH&quot;</span>,</span><br><span class="line">        <span class="string">&quot;TEST_NEW_XPATH&quot;</span></span><br><span class="line">    ]</span><br><span class="line">)</span><br></pre></td></tr></table></figure>
-
-<p>但 Agent 和普通 Workflow 的区别在于：</p>
-<p>Plan 不一定必须按照顺序走到底。</p>
-<p>例如：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">Plan：</span><br><span class="line"></span><br><span class="line">生成 XPath</span><br><span class="line">↓</span><br><span class="line">测试</span><br><span class="line">↓</span><br><span class="line">保存</span><br></pre></td></tr></table></figure>
-
-<p>测试发现：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">17 nodes</span><br></pre></td></tr></table></figure>
-
-<p>Agent 可以：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">plan.steps.insert(</span><br><span class="line">    plan.current_step,</span><br><span class="line">    <span class="string">&quot;GENERATE_STRICTER_XPATH&quot;</span></span><br><span class="line">)</span><br></pre></td></tr></table></figure>
-
-<p>这就是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Replan</span><br></pre></td></tr></table></figure>
-
-<p>所以：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">Plan</span><br><span class="line">↓</span><br><span class="line">指导 Decision</span><br><span class="line"></span><br><span class="line">Observation</span><br><span class="line">↓</span><br><span class="line">State 改变</span><br><span class="line">↓</span><br><span class="line">Decision</span><br><span class="line">↓</span><br><span class="line">必要时修改 Plan</span><br></pre></td></tr></table></figure>
-
-<hr>
-<h1 id="15-真正使用-LLM-时，Decision-会长什么样"><a href="#15-真正使用-LLM-时，Decision-会长什么样" class="headerlink" title="15. 真正使用 LLM 时，Decision 会长什么样"></a>15. 真正使用 LLM 时，Decision 会长什么样</h1><p>前面的 <code>decide()</code> 是规则型：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> state.status == <span class="string">&quot;XPATH_INVALID&quot;</span>:</span><br><span class="line">    <span class="keyword">return</span> <span class="string">&quot;GENERATE_XPATH&quot;</span></span><br></pre></td></tr></table></figure>
-
-<p>真正的大模型 Agent 往往变成：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">decide_with_llm</span>(<span class="params"></span></span><br><span class="line"><span class="params">    state,</span></span><br><span class="line"><span class="params">    policy,</span></span><br><span class="line"><span class="params">    knowledge,</span></span><br><span class="line"><span class="params">    memory</span></span><br><span class="line"><span class="params"></span>):</span><br><span class="line"></span><br><span class="line">    context = &#123;</span><br><span class="line">        <span class="string">&quot;state&quot;</span>: state,</span><br><span class="line">        <span class="string">&quot;policy&quot;</span>: policy,</span><br><span class="line">        <span class="string">&quot;knowledge&quot;</span>: knowledge,</span><br><span class="line">        <span class="string">&quot;memory&quot;</span>: memory.get_recent()</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    response = llm(</span><br><span class="line">        context</span><br><span class="line">    )</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> response[<span class="string">&quot;decision&quot;</span>]</span><br></pre></td></tr></table></figure>
-
-<p>也就是说：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">     State</span><br><span class="line">       │</span><br><span class="line">    Policy</span><br><span class="line">       │</span><br><span class="line">  Knowledge</span><br><span class="line">       │</span><br><span class="line">    Memory</span><br><span class="line">       │</span><br><span class="line">       ▼</span><br><span class="line">Context Builder</span><br><span class="line">       │</span><br><span class="line">       ▼</span><br><span class="line">      LLM</span><br><span class="line">       │</span><br><span class="line">       ▼</span><br><span class="line">    Decision</span><br></pre></td></tr></table></figure>
-
-<p>这时候 LLM 真正承担的是：</p>
-<blockquote>
-<p><strong>Decision Engine</strong></p>
-</blockquote>
-<p>而不是整个 Agent。</p>
-<p>这是一个特别重要的认识：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">LLM ≠ Agent</span><br></pre></td></tr></table></figure>
-
-<p>而是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">Agent</span><br><span class="line">├── State</span><br><span class="line">├── Memory</span><br><span class="line">├── Knowledge</span><br><span class="line">├── Policy</span><br><span class="line">├── Tools</span><br><span class="line">├── Plan</span><br><span class="line">├── Runtime / Loop</span><br><span class="line">└── LLM</span><br><span class="line">      ↓</span><br><span class="line">   主要参与</span><br><span class="line">   Plan / Decision</span><br></pre></td></tr></table></figure>
-
-<hr>
-<h1 id="16-我认为你现在最应该形成的-Agent-心智模型"><a href="#16-我认为你现在最应该形成的-Agent-心智模型" class="headerlink" title="16. 我认为你现在最应该形成的 Agent 心智模型"></a>16. 我认为你现在最应该形成的 Agent 心智模型</h1><p>以后你看到 LangGraph、AutoGen、OpenAI Agent、Dify Agent，不要先看它用了什么框架。</p>
-<p>先问六个问题：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">① State 放在哪里？</span><br><span class="line"></span><br><span class="line">② Observation 怎么更新 State？</span><br><span class="line"></span><br><span class="line">③ Decision 是谁做的？</span><br><span class="line">   Rule？</span><br><span class="line">   LLM？</span><br><span class="line">   Rule + LLM？</span><br><span class="line"></span><br><span class="line">④ Decision 怎么转成 Action？</span><br><span class="line"></span><br><span class="line">⑤ Tool Result 怎么重新进入 Agent？</span><br><span class="line"></span><br><span class="line">⑥ 什么条件结束 Agent Loop？</span><br></pre></td></tr></table></figure>
-
-<p>只要这六个问题搞明白，<strong>无论换什么 Agent 框架，你都能看懂它。</strong></p>
-<p>而我们今天学的关系最终可以浓缩成这一张图：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br></pre></td><td class="code"><pre><span class="line">                      Workflow</span><br><span class="line">                          │</span><br><span class="line">                          ▼</span><br><span class="line">                         Goal</span><br><span class="line">                          │</span><br><span class="line">                          ▼</span><br><span class="line">                         Plan</span><br><span class="line">                          │</span><br><span class="line">                          ▼</span><br><span class="line">              ┌──── Agent Runtime ────┐</span><br><span class="line">              │                       │</span><br><span class="line">              │        State          │</span><br><span class="line">              │          │            │</span><br><span class="line">Memory ───────┤          │            │</span><br><span class="line">Knowledge ────┤          ▼            │</span><br><span class="line">Policy ───────┼────── Decision        │</span><br><span class="line">              │          │            │</span><br><span class="line">              │          ▼            │</span><br><span class="line">              │        Action         │</span><br><span class="line">              │          │            │</span><br><span class="line">              │          ▼            │</span><br><span class="line">              │         Tool          │</span><br><span class="line">              │          │            │</span><br><span class="line">              │          ▼            │</span><br><span class="line">              │     Tool Result       │</span><br><span class="line">              │          │            │</span><br><span class="line">              │          ▼            │</span><br><span class="line">              │     Observation       │</span><br><span class="line">              │          │            │</span><br><span class="line">              │          ▼            │</span><br><span class="line">              │     Update State ─────┘</span><br><span class="line">              │</span><br><span class="line">              └────── Loop ───────────</span><br></pre></td></tr></table></figure>
-
-<p>如果你把这个例子真正吃透，下一步就非常适合开始看 <strong>LangGraph 的 Agent 代码</strong>。因为你会发现 LangGraph 其实主要就是把我们上面的 <strong>State → Node(Action) → State → Routing(Decision) → Node</strong> 用框架封装起来。</p>
-
-      
-    </div>
-    <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/14/day5-agent%20code%20explained/" data-id="cuidrNMXLRivmcgAjQx9L1U3T" data-title="Day5 - Agent 代码逐行解析" class="article-share-link"><span class="fa fa-share">Share</span></a>
-      
-      
-      
-  <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" rel="tag">代码解析</a></li></ul>
 
     </footer>
   </div>
@@ -2734,7 +2479,7 @@
   <div class="widget-wrap">
     <h3 class="widget-title">Tags</h3>
     <div class="widget">
-      <ul class="tag-list" itemprop="keywords"><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AgentScope/" rel="tag">AgentScope</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Crawl4AI/" rel="tag">Crawl4AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision/" rel="tag">Decision</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision-Boundary/" rel="tag">Decision Boundary</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Elasticsearch/" rel="tag">Elasticsearch</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Page-Cache/" rel="tag">Page Cache</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/ReAct/" rel="tag">ReAct</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Redis/" rel="tag">Redis</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Skill/" rel="tag">Skill</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Taxonomy/" rel="tag">Taxonomy</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" rel="tag">代码解析</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" rel="tag">大数据</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" rel="tag">学习笔记</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" rel="tag">提示词工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" rel="tag">操作系统</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" rel="tag">故障定位</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" rel="tag">数据结构</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" rel="tag">架构设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" rel="tag">概率算法</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AE%BE%E8%AE%A1/" rel="tag">设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" rel="tag">高并发</a></li></ul>
+      <ul class="tag-list" itemprop="keywords"><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AgentScope/" rel="tag">AgentScope</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Crawl4AI/" rel="tag">Crawl4AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision/" rel="tag">Decision</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision-Boundary/" rel="tag">Decision Boundary</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Elasticsearch/" rel="tag">Elasticsearch</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Kafka/" rel="tag">Kafka</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Page-Cache/" rel="tag">Page Cache</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/ReAct/" rel="tag">ReAct</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Redis/" rel="tag">Redis</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Skill/" rel="tag">Skill</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Taxonomy/" rel="tag">Taxonomy</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" rel="tag">代码解析</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" rel="tag">分布式系统</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" rel="tag">大数据</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" rel="tag">学习笔记</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" rel="tag">提示词工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" rel="tag">操作系统</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" rel="tag">故障定位</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" rel="tag">数据结构</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" rel="tag">架构设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" rel="tag">概率算法</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AE%BE%E8%AE%A1/" rel="tag">设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" rel="tag">高并发</a></li></ul>
     </div>
   </div>
 
@@ -2744,7 +2489,7 @@
   <div class="widget-wrap">
     <h3 class="widget-title">Tag Cloud</h3>
     <div class="widget tagcloud">
-      <a href="/tags/Agent/" style="font-size: 20px;">Agent</a> <a href="/tags/AgentScope/" style="font-size: 10px;">AgentScope</a> <a href="/tags/Crawl4AI/" style="font-size: 10px;">Crawl4AI</a> <a href="/tags/Decision/" style="font-size: 10px;">Decision</a> <a href="/tags/Decision-Boundary/" style="font-size: 10px;">Decision Boundary</a> <a href="/tags/Elasticsearch/" style="font-size: 10px;">Elasticsearch</a> <a href="/tags/Page-Cache/" style="font-size: 10px;">Page Cache</a> <a href="/tags/ReAct/" style="font-size: 10px;">ReAct</a> <a href="/tags/Redis/" style="font-size: 10px;">Redis</a> <a href="/tags/Skill/" style="font-size: 10px;">Skill</a> <a href="/tags/Taxonomy/" style="font-size: 10px;">Taxonomy</a> <a href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" style="font-size: 10px;">代码解析</a> <a href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" style="font-size: 10px;">大数据</a> <a href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" style="font-size: 10px;">学习笔记</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" style="font-size: 15px;">提示词工程</a> <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" style="font-size: 10px;">操作系统</a> <a href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" style="font-size: 10px;">故障定位</a> <a href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" style="font-size: 10px;">数据结构</a> <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" style="font-size: 15px;">架构设计</a> <a href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" style="font-size: 10px;">概率算法</a> <a href="/tags/%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">设计</a> <a href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" style="font-size: 10px;">高并发</a>
+      <a href="/tags/Agent/" style="font-size: 20px;">Agent</a> <a href="/tags/AgentScope/" style="font-size: 10px;">AgentScope</a> <a href="/tags/Crawl4AI/" style="font-size: 10px;">Crawl4AI</a> <a href="/tags/Decision/" style="font-size: 10px;">Decision</a> <a href="/tags/Decision-Boundary/" style="font-size: 10px;">Decision Boundary</a> <a href="/tags/Elasticsearch/" style="font-size: 10px;">Elasticsearch</a> <a href="/tags/Kafka/" style="font-size: 10px;">Kafka</a> <a href="/tags/Page-Cache/" style="font-size: 10px;">Page Cache</a> <a href="/tags/ReAct/" style="font-size: 10px;">ReAct</a> <a href="/tags/Redis/" style="font-size: 10px;">Redis</a> <a href="/tags/Skill/" style="font-size: 10px;">Skill</a> <a href="/tags/Taxonomy/" style="font-size: 10px;">Taxonomy</a> <a href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" style="font-size: 10px;">代码解析</a> <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" style="font-size: 10px;">分布式系统</a> <a href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" style="font-size: 10px;">大数据</a> <a href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" style="font-size: 10px;">学习笔记</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" style="font-size: 15px;">提示词工程</a> <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" style="font-size: 10px;">操作系统</a> <a href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" style="font-size: 10px;">故障定位</a> <a href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" style="font-size: 10px;">数据结构</a> <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" style="font-size: 15px;">架构设计</a> <a href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" style="font-size: 10px;">概率算法</a> <a href="/tags/%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">设计</a> <a href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" style="font-size: 10px;">高并发</a>
     </div>
   </div>
 
@@ -2753,7 +2498,7 @@
   <div class="widget-wrap">
     <h3 class="widget-title">Archives</h3>
     <div class="widget">
-      <ul class="archive-list"><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/09/">September 2026</a></li></ul>
+      <ul class="archive-list"><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/11/">November 2026</a></li><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/09/">September 2026</a></li></ul>
     </div>
   </div>
 
@@ -2764,6 +2509,10 @@
     <h3 class="widget-title">Recent Posts</h3>
     <div class="widget">
       <ul>
+        
+          <li>
+            <a href="/2026/11/28/kafka-deep-dive/">深入浅出 Apache Kafka：从核心架构到百万级高吞吐与端到端可靠性实战</a>
+          </li>
         
           <li>
             <a href="/2026/09/29/day9-1/">(no title)</a>
@@ -2779,10 +2528,6 @@
         
           <li>
             <a href="/2026/09/29/count-min-sketch/">什么是 Count-Min Sketch？</a>
-          </li>
-        
-          <li>
-            <a href="/2026/09/29/day9-3/">Day9 - 案例 1 · 第二课：ReAct 的结构性缺陷</a>
           </li>
         
       </ul>

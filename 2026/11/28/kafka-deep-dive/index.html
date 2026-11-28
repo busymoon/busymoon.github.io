@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  
+  
+  <title>深入浅出 Apache Kafka：从核心架构到百万级高吞吐与端到端可靠性实战 | Hexo</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <meta name="description" content="在现代分布式架构中，无论是全链路异常监控、实时数仓采集，还是高并发业务解耦，Apache Kafka 几乎是事实上的数据中枢。许多开发者停留在“会发消息、会收消息”的 API 调用层面，但当面对流量洪峰、节点宕机或消息积压时，唯有理解其底层的物理约束与架构取舍，才能真正驾驭它。 本文将从核心组件拓扑、逻辑与物理边界、双层选主机制、百万级高吞吐原理以及端到端可靠性闭环五个维度，系统拆解 Kafka">
+<meta property="og:type" content="article">
+<meta property="og:title" content="深入浅出 Apache Kafka：从核心架构到百万级高吞吐与端到端可靠性实战">
+<meta property="og:url" content="https://busymoon.github.io/2026/11/28/kafka-deep-dive/index.html">
+<meta property="og:site_name" content="Hexo">
+<meta property="og:description" content="在现代分布式架构中，无论是全链路异常监控、实时数仓采集，还是高并发业务解耦，Apache Kafka 几乎是事实上的数据中枢。许多开发者停留在“会发消息、会收消息”的 API 调用层面，但当面对流量洪峰、节点宕机或消息积压时，唯有理解其底层的物理约束与架构取舍，才能真正驾驭它。 本文将从核心组件拓扑、逻辑与物理边界、双层选主机制、百万级高吞吐原理以及端到端可靠性闭环五个维度，系统拆解 Kafka">
+<meta property="og:locale" content="en_US">
+<meta property="article:published_time" content="2026-11-27T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-28T14:14:01.994Z">
+<meta property="article:author" content="John Doe">
+<meta property="article:tag" content="Kafka">
+<meta property="article:tag" content="分布式系统">
+<meta name="twitter:card" content="summary">
+  
+    <link rel="alternate" href="/atom.xml" title="Hexo" type="application/atom+xml">
+  
+  
+    <link rel="shortcut icon" href="/favicon.png">
+  
+  
+  
+<link rel="stylesheet" href="/css/style.css">
+
+  
+    
+<link rel="stylesheet" href="/fancybox/jquery.fancybox.min.css">
+
+  
+  
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fork-awesome@1.2.0/css/fork-awesome.min.css">
+
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+<body>
+  <div id="container">
+    <div id="wrap">
+      <header id="header">
+  <div id="banner"></div>
+  <div id="header-outer" class="outer">
+    <div id="header-title" class="inner">
+      <h1 id="logo-wrap">
+        <a href="/" id="logo">Hexo</a>
+      </h1>
+      
+    </div>
+    <div id="header-inner" class="inner">
+      <nav id="main-nav">
+        <a id="main-nav-toggle" class="nav-icon"><span class="fa fa-bars"></span></a>
+        
+          <a class="main-nav-link" href="/">Home</a>
+        
+          <a class="main-nav-link" href="/archives">Archives</a>
+        
+      </nav>
+      <nav id="sub-nav">
+        
+        
+          <a class="nav-icon" href="/atom.xml" title="RSS Feed"><span class="fa fa-rss"></span></a>
+        
+        <a class="nav-icon nav-search-btn" title="Search"><span class="fa fa-search"></span></a>
+      </nav>
+      <div id="search-form-wrap">
+        <form action="//google.com/search" method="get" accept-charset="UTF-8" class="search-form"><input type="search" name="q" class="search-form-input" placeholder="Search"><button type="submit" class="search-form-submit">&#xF002;</button><input type="hidden" name="sitesearch" value="https://busymoon.github.io"></form>
+      </div>
+    </div>
+  </div>
+</header>
+
+      <div class="outer">
+        <section id="main"><article id="post-kafka-deep-dive" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
+  <div class="article-meta">
+    <a href="/2026/11/28/kafka-deep-dive/" class="article-date">
+  <time class="dt-published" datetime="2026-11-27T16:00:00.000Z" itemprop="datePublished">2026-11-28</time>
+</a>
+    
+  </div>
+  <div class="article-inner">
+    
+    
+      <header class="article-header">
+        
+  
+    <h1 class="p-name article-title" itemprop="headline name">
+      深入浅出 Apache Kafka：从核心架构到百万级高吞吐与端到端可靠性实战
+    </h1>
+  
+
+      </header>
+    
+    <div class="e-content article-entry" itemprop="articleBody">
+      
+        <p>在现代分布式架构中，无论是全链路异常监控、实时数仓采集，还是高并发业务解耦，Apache Kafka 几乎是事实上的数据中枢。许多开发者停留在“会发消息、会收消息”的 API 调用层面，但当面对流量洪峰、节点宕机或消息积压时，唯有理解其底层的物理约束与架构取舍，才能真正驾驭它。</p>
+<p>本文将从<strong>核心组件拓扑、逻辑与物理边界、双层选主机制、百万级高吞吐原理</strong>以及<strong>端到端可靠性闭环</strong>五个维度，系统拆解 Kafka 的设计哲学。</p>
+<hr>
+<h2 id="一、-核心组件架构：控制面与数据面的分离"><a href="#一、-核心组件架构：控制面与数据面的分离" class="headerlink" title="一、 核心组件架构：控制面与数据面的分离"></a>一、 核心组件架构：控制面与数据面的分离</h2><p>理解 Kafka 的整体运转，可以将其拆分为数据存储与收发（数据面）<strong>和</strong>集群调度大脑（控制面）两大体系：</p>
+<ol>
+<li><strong>Broker（数据节点）</strong>：干重活的“执行层”。负责接收 Producer 发来的消息、将其顺序追加写入本地磁盘、执行主从副本同步，并响应 Consumer 的拉取请求。</li>
+<li><strong>Topic（主题）与 Partition（分区）</strong>：Topic 是逻辑上的消息分类（如 <code>service_exception_events</code>）；Partition 则是物理上的存储与并发最小单元，本质上是一个只追加、不可变的有序日志文件。</li>
+<li><strong>Replica（Leader 与 Follower 副本）</strong>：每个 Partition 拥有多个副本分散在不同 Broker 上。<strong>Leader</strong> 扛下所有读写流量，<strong>Follower</strong> 仅负责从 Leader 异步拉取数据做冗余备份。与 Leader 保持同步的副本集合称为 <strong>ISR（In-Sync Replicas）</strong>。</li>
+<li><strong>Consumer 与 Consumer Group（消费者组）</strong>：实现消费端水平扩展的基石。<strong>组内互斥</strong>（同一组内，1 个 Partition 同一时刻只能分配给 1 个 Consumer，保证单分区顺序性），<strong>组间独立</strong>（不同消费组互不干扰地消费全量数据，实现发布&#x2F;订阅）。</li>
+<li><strong>Controller &#x2F; KRaft（集群大脑）</strong>：负责监控全集群 Broker 存活、管理 Topic&#x2F;Partition 元数据，并在某台 Broker 宕机时主导 Partition Leader 切换。</li>
+</ol>
+<h3 id="架构演进：从“兼任大脑”到“物理隔离”"><a href="#架构演进：从“兼任大脑”到“物理隔离”" class="headerlink" title="架构演进：从“兼任大脑”到“物理隔离”"></a>架构演进：从“兼任大脑”到“物理隔离”</h3><ul>
+<li><strong>早期 ZooKeeper 模式</strong>：Controller 并非独立进程，而是所有 Broker 去 ZK 抢注临时节点，抢赢的那台 Broker 兼任 Active Controller。这导致“兼任大脑”的 Broker 既要扛业务流量又要管调度，极易因负载过高拖垮全集群控制面。</li>
+<li><strong>现代 KRaft 模式（Kafka 3.3+ 生产可用，4.0+ 彻底移除 ZK）</strong>：内置基于 Raft 协议的共识机制，支持部署独立的 Controller 节点组专门管理元数据，实现<strong>控制面与数据面的彻底物理隔离</strong>。</li>
+</ul>
+<hr>
+<h2 id="二、-逻辑契约与物理载体：Topic-与-Partition-深度辨析"><a href="#二、-逻辑契约与物理载体：Topic-与-Partition-深度辨析" class="headerlink" title="二、 逻辑契约与物理载体：Topic 与 Partition 深度辨析"></a>二、 逻辑契约与物理载体：Topic 与 Partition 深度辨析</h2><p>如果把 Kafka 比作分布式数据库，<strong>Topic 就像一张逻辑表，Partition 则是这张表底层的物理分片</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th>Topic（主题）</th>
+<th>Partition（分区）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>本质属性</strong></td>
+<td><strong>逻辑概念</strong>（业务隔离与订阅标识）</td>
+<td><strong>物理实体</strong>（磁盘文件夹与并发最小单元）</td>
+</tr>
+<tr>
+<td><strong>创建与扩容</strong></td>
+<td>显式创建，指定分区数与副本数；可随时新建删除</td>
+<td>创建 Topic 时由 Controller 自动派生；<strong>只能增加不能减少</strong></td>
+</tr>
+<tr>
+<td><strong>生产端用法</strong></td>
+<td>代码调用的目标参数（面向 Topic 编程）</td>
+<td>客户端分区器计算路由（<code>hash(Key) % N</code>）的最终落点</td>
+</tr>
+<tr>
+<td><strong>消费端用法</strong></td>
+<td><code>subscribe()</code> 订阅的逻辑对象</td>
+<td>负载均衡分配、并发消费、记录进度（Offset）的最小粒度</td>
+</tr>
+<tr>
+<td><strong>顺序保证</strong></td>
+<td>无全局顺序</td>
+<td><strong>单分区内严格先进先出（FIFO）</strong></td>
+</tr>
+</tbody></table>
+<h3 id="实战推演：微服务异常事件上报"><a href="#实战推演：微服务异常事件上报" class="headerlink" title="实战推演：微服务异常事件上报"></a>实战推演：微服务异常事件上报</h3><p>假设我们创建一个 4 分区、3 副本的 Topic：<code>service_exception_events</code>。</p>
+<ul>
+<li><strong>写入路由</strong>：业务 SDK 代码只指定 Topic 名称，但传入 <code>service_name</code> 作为路由 Key。所有 <code>&quot;order-service&quot;</code> 的异常经哈希取模后全部落入 <code>Partition 1</code> 并按单调递增的 Offset 顺序追加，严格保留了同一服务报错的先后因果；<code>&quot;user-service&quot;</code> 则落入 <code>Partition 3</code>，互不阻塞。</li>
+<li><strong>消费并行度</strong>：下游告警服务启动 2 台机器组成 <code>alert-group</code> 订阅该 Topic，Kafka 自动将 4 个分区均分（每台机器独占 2 个分区）。若大促异常暴增，最多可将消费者扩容至 <strong>4 台</strong>（每台独占 1 个分区）；若扩容到第 5 台，多出的机器将因分不到分区而闲置。</li>
+</ul>
+<hr>
+<h2 id="三、-双层选主机制：为什么分区不直接跑-Raft？"><a href="#三、-双层选主机制：为什么分区不直接跑-Raft？" class="headerlink" title="三、 双层选主机制：为什么分区不直接跑 Raft？"></a>三、 双层选主机制：为什么分区不直接跑 Raft？</h2><p>Kafka 集群的“选 Leader”分为两个完全不同的层级：</p>
+<h3 id="1-第一层：集群大脑（Controller）的选举"><a href="#1-第一层：集群大脑（Controller）的选举" class="headerlink" title="1. 第一层：集群大脑（Controller）的选举"></a>1. 第一层：集群大脑（Controller）的选举</h3><p>在 ZK 模式下依靠抢占临时节点先到先得；在现代 KRaft 模式下，独立的 Controller 节点组通过标准 <strong>Raft 投票（过半同意）</strong> 选出唯一的 Active Controller。</p>
+<h3 id="2-第二层：分区副本（Partition）的选举"><a href="#2-第二层：分区副本（Partition）的选举" class="headerlink" title="2. 第二层：分区副本（Partition）的选举"></a>2. 第二层：分区副本（Partition）的选举</h3><p><strong>Kafka 的分区选主既不是副本间互相投票，也不是跑 Raft，而是由 Active Controller 直接“钦定”：</strong></p>
+<ol>
+<li><strong>感知故障</strong>：Controller 通过心跳超时发现某台 Broker 离线。</li>
+<li><strong>筛选与钦定</strong>：Controller 查看受影响分区的分配副本列表（AR），按照创建时轮询打散的静态顺序，挑出<strong>第一个依然存活且在 ISR 集合中的副本</strong>作为新 Leader（天然保持集群负载均衡）。</li>
+<li><strong>纪元防脑裂</strong>：Controller 将该分区的 <strong>Leader Epoch（任期版本号）加 1</strong> 并广播给全集群。旧 Leader 即使网络恢复，也会因 Epoch 过期自动退位，彻底杜绝双主脑裂。</li>
+<li><strong>CAP 边界权衡</strong>：若极端情况下 ISR 副本全挂，只剩数据落后的非同步副本（OSR），默认配置 <code>unclean.leader.election.enable = false</code> 会宁可暂停该分区服务（保数据不丢 &#x2F; CP 倾向），也绝不提拔落后副本上位。</li>
+</ol>
+<blockquote>
+<p><strong>架构师追问：为什么分区不直接用 Raft 投票？</strong><br>一个中型 Kafka 集群动辄承载数万甚至十几万个 Partition。若每个 Partition 独立运行 Raft，海量节点间每秒互发心跳与投票会瞬间引发网络风暴。通过中心化的 Controller 统一决策，一台机器宕机涉及的数千个分区切换可打包成<strong>一次批量元数据指令</strong>下发，将故障恢复压缩至毫秒级。</p>
+</blockquote>
+<hr>
+<h2 id="四、-单机百万级-QPS-的秘密：四大高性能引擎"><a href="#四、-单机百万级-QPS-的秘密：四大高性能引擎" class="headerlink" title="四、 单机百万级 QPS 的秘密：四大高性能引擎"></a>四、 单机百万级 QPS 的秘密：四大高性能引擎</h2><p>Kafka 能够以普通商用硬件跑出百万级吞吐，核心秘诀在于<strong>顺应操作系统与磁盘的物理特性</strong>：</p>
+<ol>
+<li><strong>磁盘顺序写 + OS Page Cache</strong>：每个 Partition 仅在文件末尾顺序追加，省去磁盘寻道开销，吞吐媲美内存随机写。同时 Kafka 刻意不在 JVM 堆内缓存海量消息（规避 Full GC 停顿），而是直接写入操作系统的 <strong>Page Cache</strong> 即返回成功，消费者拉取热数据时直接命中内存页缓存。</li>
+<li><strong><code>sendfile</code> 零拷贝（Zero-Copy）</strong>：传统文件发送需经历“磁盘 ➔ 内核 Page Cache ➔ 用户态内存 ➔ 内核 Socket 缓冲区 ➔ 网卡”共 4 次拷贝。Kafka 调用 Linux <code>sendfile()</code>，让数据从 <strong>Page Cache 直接通过 DMA 引擎送入网卡</strong>，绕开用户态搬运，CPU 开销与延迟大幅下降。</li>
+<li><strong>端到端攒批与压缩</strong>：Producer 在内存中按分区将成百上千条小消息打包成 <code>RecordBatch</code> 并整体压缩（如 <code>LZ4</code> &#x2F; <code>Zstd</code>），Broker <strong>不解压直接原样落盘</strong>，Consumer 拉取后再批量解压，同时省下网络带宽与磁盘 I&#x2F;O。</li>
+<li><strong>多分区无锁并行 + <code>mmap</code> 稀疏索引</strong>：多分区分散在不同 Broker 上无锁并行读写；每个日志分段配备体积极小的稀疏索引（<code>.index</code>），通过 <code>mmap</code> 内存映射配合二分查找，瞬间在百 GB 日志中定位目标 Offset。</li>
+</ol>
+<hr>
+<h2 id="五、-生产级可靠性闭环：不丢消息与不重复消费"><a href="#五、-生产级可靠性闭环：不丢消息与不重复消费" class="headerlink" title="五、 生产级可靠性闭环：不丢消息与不重复消费"></a>五、 生产级可靠性闭环：不丢消息与不重复消费</h2><p>在分布式网络环境下，行业标准做法是：<strong>先用“至少一次（At-Least-Once）”保底不丢消息，再用“幂等去重”消除重试带来的重复</strong>。</p>
+<h3 id="1-端到端“不丢消息”的三道防线"><a href="#1-端到端“不丢消息”的三道防线" class="headerlink" title="1. 端到端“不丢消息”的三道防线"></a>1. 端到端“不丢消息”的三道防线</h3><ul>
+<li><strong>生产端（Producer）</strong>：设置 <strong><code>acks = all</code></strong>，要求 Leader 和所有 ISR 副本全部写入完成后才返回成功；配合异步回调与自动重试，重试耗尽则落盘本地降级文件等待补发。</li>
+<li><strong>服务端（Broker）</strong>：配置 <strong><code>replication.factor = 3</code></strong> 且 <strong><code>min.insync.replicas = 2</code></strong>，确保每条消息在返回成功前物理上至少落盘在 2 台不同机器上；同时关闭脏选举（<code>unclean.leader.election.enable = false</code>）。</li>
+<li><strong>消费端（Consumer）</strong>：关闭自动提交（<code>enable.auto.commit = false</code>），严格遵循“先完成业务处理与落盘，最后一步再手动 <code>commitSync()</code> 提交 Offset”的铁律。</li>
+</ul>
+<h3 id="2-端到端“不重复消费”的两层去重"><a href="#2-端到端“不重复消费”的两层去重" class="headerlink" title="2. 端到端“不重复消费”的两层去重"></a>2. 端到端“不重复消费”的两层去重</h3><ul>
+<li><strong>写入阶段去重（原生幂等性）</strong>：开启 <code>enable.idempotence = true</code>。Kafka 为每个 Producer 分配唯一 <code>PID</code>，并为发往每个分区的消息附上单调递增的序列号（<code>Sequence Number</code>），Broker 自动拦截并丢弃因网络超时重传的重复序列号消息。</li>
+<li><strong>消费阶段去重（业务侧幂等）</strong>：业务事件生成时绑定全局唯一 <code>event_id</code>。消费者处理前先向 Redis 执行原子占坑指令 <code>SET alert_dedup:{event_id} 1 NX EX 86400</code>，只有抢占成功的请求才触发下游告警或核心状态变更，从根本上杜绝重平衡或节点重启导致的重复执行。</li>
+</ul>
+<hr>
+<p>从控制面与数据面的解耦，到榨干 Linux 内核的零拷贝与 Page Cache，再到“多副本确认 + 业务幂等”的可靠性闭环，Kafka 的每一处设计都在向我们展示：顶级的分布式系统架构，从来不是堆砌复杂的算法，而是对硬件物理边界的深刻洞察与精准权衡。</p>
+
+      
+    </div>
+    <footer class="article-footer">
+      <a data-url="https://busymoon.github.io/2026/11/28/kafka-deep-dive/" data-id="cuidyJUomzU9xs0sXPulrLdA3" data-title="深入浅出 Apache Kafka：从核心架构到百万级高吞吐与端到端可靠性实战" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      
+      
+      
+  <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Kafka/" rel="tag">Kafka</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" rel="tag">分布式系统</a></li></ul>
+
+    </footer>
+  </div>
+  
+    
+<nav id="article-nav">
+  
+  
+    <a href="/2026/09/29/day9-1/" id="article-nav-older" class="article-nav-link-wrap">
+      <strong class="article-nav-caption">Older</strong>
+      <div class="article-nav-title"></div>
+    </a>
+  
+</nav>
+
+  
+</article>
+
+
+</section>
+        
+          <aside id="sidebar">
+  
+    
+
+  
+    
+  <div class="widget-wrap">
+    <h3 class="widget-title">Tags</h3>
+    <div class="widget">
+      <ul class="tag-list" itemprop="keywords"><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AgentScope/" rel="tag">AgentScope</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Crawl4AI/" rel="tag">Crawl4AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision/" rel="tag">Decision</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision-Boundary/" rel="tag">Decision Boundary</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Elasticsearch/" rel="tag">Elasticsearch</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Kafka/" rel="tag">Kafka</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Page-Cache/" rel="tag">Page Cache</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/ReAct/" rel="tag">ReAct</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Redis/" rel="tag">Redis</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Skill/" rel="tag">Skill</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Taxonomy/" rel="tag">Taxonomy</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" rel="tag">代码解析</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" rel="tag">分布式系统</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" rel="tag">大数据</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" rel="tag">学习笔记</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" rel="tag">提示词工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" rel="tag">操作系统</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" rel="tag">故障定位</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" rel="tag">数据结构</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" rel="tag">架构设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" rel="tag">概率算法</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AE%BE%E8%AE%A1/" rel="tag">设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" rel="tag">高并发</a></li></ul>
+    </div>
+  </div>
+
+
+  
+    
+  <div class="widget-wrap">
+    <h3 class="widget-title">Tag Cloud</h3>
+    <div class="widget tagcloud">
+      <a href="/tags/Agent/" style="font-size: 20px;">Agent</a> <a href="/tags/AgentScope/" style="font-size: 10px;">AgentScope</a> <a href="/tags/Crawl4AI/" style="font-size: 10px;">Crawl4AI</a> <a href="/tags/Decision/" style="font-size: 10px;">Decision</a> <a href="/tags/Decision-Boundary/" style="font-size: 10px;">Decision Boundary</a> <a href="/tags/Elasticsearch/" style="font-size: 10px;">Elasticsearch</a> <a href="/tags/Kafka/" style="font-size: 10px;">Kafka</a> <a href="/tags/Page-Cache/" style="font-size: 10px;">Page Cache</a> <a href="/tags/ReAct/" style="font-size: 10px;">ReAct</a> <a href="/tags/Redis/" style="font-size: 10px;">Redis</a> <a href="/tags/Skill/" style="font-size: 10px;">Skill</a> <a href="/tags/Taxonomy/" style="font-size: 10px;">Taxonomy</a> <a href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" style="font-size: 10px;">代码解析</a> <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" style="font-size: 10px;">分布式系统</a> <a href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" style="font-size: 10px;">大数据</a> <a href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" style="font-size: 10px;">学习笔记</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" style="font-size: 15px;">提示词工程</a> <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" style="font-size: 10px;">操作系统</a> <a href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" style="font-size: 10px;">故障定位</a> <a href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" style="font-size: 10px;">数据结构</a> <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" style="font-size: 15px;">架构设计</a> <a href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" style="font-size: 10px;">概率算法</a> <a href="/tags/%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">设计</a> <a href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" style="font-size: 10px;">高并发</a>
+    </div>
+  </div>
+
+  
+    
+  <div class="widget-wrap">
+    <h3 class="widget-title">Archives</h3>
+    <div class="widget">
+      <ul class="archive-list"><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/11/">November 2026</a></li><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/09/">September 2026</a></li></ul>
+    </div>
+  </div>
+
+
+  
+    
+  <div class="widget-wrap">
+    <h3 class="widget-title">Recent Posts</h3>
+    <div class="widget">
+      <ul>
+        
+          <li>
+            <a href="/2026/11/28/kafka-deep-dive/">深入浅出 Apache Kafka：从核心架构到百万级高吞吐与端到端可靠性实战</a>
+          </li>
+        
+          <li>
+            <a href="/2026/09/29/day9-1/">(no title)</a>
+          </li>
+        
+          <li>
+            <a href="/2026/09/29/page-cache-and-elasticsearch/">从 Page Cache 到 Elasticsearch：操作系统缓存与近实时写入的本质</a>
+          </li>
+        
+          <li>
+            <a href="/2026/09/29/redis-three-classic-scenarios/">Redis 三大经典场景：分布式锁 / 秒杀扣减 / 实时排行榜</a>
+          </li>
+        
+          <li>
+            <a href="/2026/09/29/count-min-sketch/">什么是 Count-Min Sketch？</a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+
+  
+</aside>
+        
+      </div>
+      <footer id="footer">
+  
+  <div class="outer">
+    <div id="footer-info" class="inner">
+      
+      &copy; 2026 John Doe<br>
+      Powered by <a href="https://hexo.io/" target="_blank">Hexo</a>
+    </div>
+  </div>
+</footer>
+
+    </div>
+    <nav id="mobile-nav">
+  
+    <a href="/" class="mobile-nav-link">Home</a>
+  
+    <a href="/archives" class="mobile-nav-link">Archives</a>
+  
+</nav>
+    
+
+
+<script src="/js/jquery-3.6.4.min.js"></script>
+
+
+
+  
+<script src="/fancybox/jquery.fancybox.min.js"></script>
+
+
+
+
+<script src="/js/script.js"></script>
+
+
+
+
+
+  </div>
+</body>
+</html>
