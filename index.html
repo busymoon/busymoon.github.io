@@ -71,6 +71,129 @@
       <div class="outer">
         <section id="main">
   
+    <article id="post-news-index-anti-ratcheting" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
+  <div class="article-meta">
+    <a href="/2026/12/01/news-index-anti-ratcheting/" class="article-date">
+  <time class="dt-published" datetime="2026-12-01T02:00:00.000Z" itemprop="datePublished">2026-12-01</time>
+</a>
+    
+  </div>
+  <div class="article-inner">
+    
+    
+      <header class="article-header">
+        
+  
+    <h1 itemprop="name">
+      <a class="p-name article-title" href="/2026/12/01/news-index-anti-ratcheting/">新闻指数防刷机制设计：两道防线与四步权重法则</a>
+    </h1>
+  
+
+      </header>
+    
+    <div class="e-content article-entry" itemprop="articleBody">
+      
+        <p>防止自媒体”小道消息”刷高新闻指数，核心思路是”两道防线”：</p>
+<ol>
+<li><strong>单源权重拉开级差</strong>（官媒和头部财经媒体拿高分，自媒体单篇分值极低）；</li>
+<li><strong>引入”跨层级交叉印证”和”自媒体封顶机制”</strong>——哪怕 100 个自媒体同时转发同一条小道消息，如果没有官媒或头部财经媒体跟进确认，它们的总得分也必须被死死按住，绝不能把指数顶上去。</li>
+</ol>
+<p>在工程落地时，可以用以下 <strong>4 步法则</strong>来设计权重体系：</p>
+<hr>
+<h2 id="一、建立信源分级与基础权重表（Source-Tier）"><a href="#一、建立信源分级与基础权重表（Source-Tier）" class="headerlink" title="一、建立信源分级与基础权重表（Source Tier）"></a>一、建立信源分级与基础权重表（Source Tier）</h2><p>在抓取新闻入库时，先根据域名、公众号主体或媒体白名单，给每条新闻打上 <code>source_tier</code> 标签。参考国际主流新闻可信度评估体系（如 NewsGuard、MBFC 等将事实核查与信源溯源作为核心权重的设计），结合国内财经与产业语料生态，建议划分为 <strong>4 个等级</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>等级</th>
+<th>媒体类型</th>
+<th>典型代表</th>
+<th>单篇基础权重 ($W_{base}$)</th>
+<th>定位与作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>T1（定调级）</strong></td>
+<td>国家级官媒、监管机构官网、交易所公告</td>
+<td>新华社、人民日报、央行&#x2F;工信部官网、上交所&#x2F;深交所公告</td>
+<td><strong>1.00</strong></td>
+<td><strong>一锤定音</strong>。只要 T1 报道，事件直接进入”已证实”最高可信状态</td>
+</tr>
+<tr>
+<td><strong>T2（核心专业级）</strong></td>
+<td>头部财经媒体、国家级行业报、权威国际通讯社</td>
+<td>财新、第一财经、证券时报、中国证券报、路透、彭博</td>
+<td><strong>0.75</strong></td>
+<td><strong>市场主力信号</strong>。具备专业采编与核实能力，是行业指数波动的主要驱动源</td>
+</tr>
+<tr>
+<td><strong>T3（普通商业&#x2F;垂直级）</strong></td>
+<td>门户财经频道、地方媒体、垂直行业网站</td>
+<td>新浪财经、东方财富资讯、地方日报、垂直半导体&#x2F;能源门户</td>
+<td><strong>0.35</strong></td>
+<td><strong>扩散与补充信号</strong>。用于衡量事件的市场传播广度</td>
+</tr>
+<tr>
+<td><strong>T4（自媒体&#x2F;社交级）</strong></td>
+<td>个人公众号、雪球&#x2F;股吧大V、微博&#x2F;自媒体号</td>
+<td>未取得新闻采编资质的自媒体账号、论坛匿名帖</td>
+<td><strong>0.08</strong></td>
+<td><strong>早期雷达&#x2F;噪音池</strong>。仅作早期线索捕捉，单篇权重极低（不到官媒的 1&#x2F;10）</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="二、防止小道消息刷分的三个核心算法机制"><a href="#二、防止小道消息刷分的三个核心算法机制" class="headerlink" title="二、防止小道消息刷分的三个核心算法机制"></a>二、防止小道消息刷分的三个核心算法机制</h2><p>光设基础权重还不够——如果 50 个自媒体（T4）集体洗稿转发同一条”某厂爆雷”的谣言，$50 \times 0.08 &#x3D; 4.0$ 分，依然会超过 4 篇官媒报道！因此必须加入以下三条<strong>非线性防刷规则</strong>：</p>
+<h3 id="1-同一等级内的”对数衰减”（边际递减）"><a href="#1-同一等级内的”对数衰减”（边际递减）" class="headerlink" title="1. 同一等级内的”对数衰减”（边际递减）"></a>1. 同一等级内的”对数衰减”（边际递减）</h3><p>同一个事件被同一级别的媒体重复报道时，<strong>第 1 篇权重 100%，第 2 篇打折，第 10 篇几乎不再加分</strong>（避免洗稿矩阵刷量）。</p>
+<ul>
+<li><strong>计算公式</strong>：某一等级（如 T4）对该事件的总贡献分 $&#x3D; W_{base} \times \left(1 + \ln(N_{tier})\right)$，其中 $N_{tier}$ 是该等级媒体的报道篇数。</li>
+<li><strong>效果对比</strong>：</li>
+<li>1 篇自媒体报道：$0.08 \times (1 + \ln 1) &#x3D; \mathbf{0.08}$ 分</li>
+<li>50 篇自媒体疯狂转发：$0.08 \times (1 + \ln 50) \approx \mathbf{0.39}$ 分（依然远低于 1 篇官媒的 <code>1.00</code> 分！）</li>
+</ul>
+<h3 id="2-“未证实封顶阀”（Unverified-Cap-——-最关键）"><a href="#2-“未证实封顶阀”（Unverified-Cap-——-最关键）" class="headerlink" title="2. “未证实封顶阀”（Unverified Cap —— 最关键）"></a>2. “未证实封顶阀”（Unverified Cap —— 最关键）</h3><p>规定一条硬性业务规则：<strong>如果某个事件卡片目前只有 T3&#x2F;T4 媒体报道，没有任何 T1（官媒）或 T2（头部财经）跟进证实，该事件的”有效总热度”设置硬上限（例如最高不超过 <code>0.5</code> 分）</strong>。</p>
+<ul>
+<li>一旦后续出现 T1 或 T2 媒体报道（相当于”官方实锤”或”权威媒体核实”），立刻解除封顶，把之前自媒体积累的早期热度一并释放出来。</li>
+<li><strong>业务效果</strong>：小道消息在未被权威媒体确认前，最多只能让指数产生轻微涟漪（提示关注），永远不可能触发重大指数异动预警；一旦官媒下场证实，指数立刻跳升。</li>
+</ul>
+<h3 id="3-文本确定性系数（事实-vs-传闻打折）"><a href="#3-文本确定性系数（事实-vs-传闻打折）" class="headerlink" title="3. 文本确定性系数（事实 vs 传闻打折）"></a>3. 文本确定性系数（事实 vs 传闻打折）</h3><p>同一家媒体（哪怕是头部财经媒体），发”官方宣布降准”和发”市场传闻可能降准”，可信度也不同。在第一步大模型抽取事件卡片时，让 AI 顺便给事件打一个<strong>确定性标签（<code>certainty_level</code>）</strong>：</p>
+<ul>
+<li><strong>已发生事实</strong>（如”正式发布”、”已签署”、”公布财报”）：系数 <strong>1.0</strong></li>
+<li><strong>机构预测&#x2F;分析</strong>（如”研报预计”、”分析师认为”）：系数 <strong>0.6</strong></li>
+<li><strong>市场传闻&#x2F;未证实消息</strong>（如”据传”、”小道消息称”、”市场猜测”）：系数 <strong>0.25</strong></li>
+</ul>
+<hr>
+<h2 id="三、最终事件热度计算公式（可直接写进代码）"><a href="#三、最终事件热度计算公式（可直接写进代码）" class="headerlink" title="三、最终事件热度计算公式（可直接写进代码）"></a>三、最终事件热度计算公式（可直接写进代码）</h2><p>把上面三层逻辑合起来，一张事件卡片的<strong>真实有效热度 ($H_{event}$)</strong> 只需 5 行 Python 代码就能算出来：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> math</span><br><span class="line"></span><br><span class="line">TIER_WEIGHTS = &#123;</span><br><span class="line">    <span class="string">&quot;T1&quot;</span>: <span class="number">1.00</span>,  <span class="comment"># 官媒/监管公告</span></span><br><span class="line">    <span class="string">&quot;T2&quot;</span>: <span class="number">0.75</span>,  <span class="comment"># 头部财经媒体</span></span><br><span class="line">    <span class="string">&quot;T3&quot;</span>: <span class="number">0.35</span>,  <span class="comment"># 普通门户/地方媒体</span></span><br><span class="line">    <span class="string">&quot;T4&quot;</span>: <span class="number">0.08</span>,  <span class="comment"># 普通自媒体</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">CERTAINTY_MULTIPLIER = &#123;</span><br><span class="line">    <span class="string">&quot;FACT&quot;</span>: <span class="number">1.0</span>,       <span class="comment"># 已证实事实</span></span><br><span class="line">    <span class="string">&quot;FORECAST&quot;</span>: <span class="number">0.6</span>,   <span class="comment"># 机构预测</span></span><br><span class="line">    <span class="string">&quot;RUMOR&quot;</span>: <span class="number">0.25</span>,     <span class="comment"># 传闻/猜测</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">calc_event_heat</span>(<span class="params">tier_counts: <span class="built_in">dict</span>[<span class="built_in">str</span>, <span class="built_in">int</span>], certainty: <span class="built_in">str</span> = <span class="string">&quot;FACT&quot;</span></span>) -&gt; <span class="built_in">float</span>:</span><br><span class="line">    <span class="string">&quot;&quot;&quot;</span></span><br><span class="line"><span class="string">    tier_counts 示例: &#123;&quot;T1&quot;: 0, &quot;T2&quot;: 1, &quot;T3&quot;: 3, &quot;T4&quot;: 25&#125;</span></span><br><span class="line"><span class="string">    &quot;&quot;&quot;</span></span><br><span class="line">    raw_score = <span class="number">0.0</span></span><br><span class="line">    <span class="keyword">for</span> tier, count <span class="keyword">in</span> tier_counts.items():</span><br><span class="line">        <span class="keyword">if</span> count &gt; <span class="number">0</span> <span class="keyword">and</span> tier <span class="keyword">in</span> TIER_WEIGHTS:</span><br><span class="line">            <span class="comment"># 1. 同级别内部对数衰减，防止自媒体洗稿刷分</span></span><br><span class="line">            raw_score += TIER_WEIGHTS[tier] * (<span class="number">1.0</span> + math.log(count))</span><br><span class="line"></span><br><span class="line">    <span class="comment"># 2. 乘以事件确定性系数（传闻打2.5折）</span></span><br><span class="line">    score = raw_score * CERTAINTY_MULTIPLIER.get(certainty, <span class="number">0.5</span>)</span><br><span class="line"></span><br><span class="line">    <span class="comment"># 3. 未证实封顶阀：若无 T1 或 T2 权威媒体背书，总热度最高封顶 0.5</span></span><br><span class="line">    has_authoritative_source = (tier_counts.get(<span class="string">&quot;T1&quot;</span>, <span class="number">0</span>) + tier_counts.get(<span class="string">&quot;T2&quot;</span>, <span class="number">0</span>)) &gt; <span class="number">0</span></span><br><span class="line">    <span class="keyword">if</span> <span class="keyword">not</span> has_authoritative_source:</span><br><span class="line">        score = <span class="built_in">min</span>(score, <span class="number">0.5</span>)</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">round</span>(score, <span class="number">3</span>)</span><br></pre></td></tr></table></figure>
+
+<h4 id="算一笔账看效果："><a href="#算一笔账看效果：" class="headerlink" title="算一笔账看效果："></a>算一笔账看效果：</h4><ul>
+<li><strong>场景 1（纯自媒体小道消息狂欢）</strong>：25 个自媒体转发一条”传闻某厂停产”（<code>T4=25, RUMOR</code>） $\rightarrow$ 算出来得分只有 <strong><code>0.084</code> 分</strong>，指数纹丝不动。</li>
+<li><strong>场景 2（头部财经独家核实）</strong>：1 家财新&#x2F;第一财经发报道证实（<code>T2=1, FACT</code>），加上 3 家门户转发（<code>T3=3</code>） $\rightarrow$ 得分跳升至 <strong><code>1.48</code> 分</strong>，指数开始明显反应。</li>
+<li><strong>场景 3（官媒正式发布）</strong>：新华社通稿发布（<code>T1=1, FACT</code>） + 5 家头部财经 + 20 家门户&#x2F;自媒体 $\rightarrow$ 得分飙升至 <strong><code>3.85</code> 分</strong>，指数拉响强信号。</li>
+</ul>
+<hr>
+<h2 id="四、落地维护建议（怎么给抓到的媒体自动分级？）"><a href="#四、落地维护建议（怎么给抓到的媒体自动分级？）" class="headerlink" title="四、落地维护建议（怎么给抓到的媒体自动分级？）"></a>四、落地维护建议（怎么给抓到的媒体自动分级？）</h2><p>你不需要手动维护几万个账号的名单，采用”白名单 + 默认兜底”即可：</p>
+<ol>
+<li><strong>维护一份 100~200 家的 T1 + T2 白名单库</strong>（国内主要的官媒、部委、交易所、主流财经报刊域名&#x2F;公众号名其实非常固定，半天就能整理完）。</li>
+<li><strong>T3 域名规则匹配</strong>：匹配常见主流商业门户域名或持牌地方新闻网。</li>
+<li><strong>默认兜底为 T4</strong>：所有不在 T1&#x2F;T2&#x2F;T3 白名单里的新抓取源，<strong>一律默认按 T4（0.08 分）处理</strong>——宁可错杀一百个新冒出来的自媒体，也绝不放进一条未核实的假消息污染指数。</li>
+</ol>
+
+      
+    </div>
+    <footer class="article-footer">
+      <a data-url="https://busymoon.github.io/2026/12/01/news-index-anti-ratcheting/" data-id="cuid-7AM20RPsCCyO8gEjDImo" data-title="新闻指数防刷机制设计：两道防线与四步权重法则" class="article-share-link"><span class="fa fa-share">Share</span></a>
+      
+      
+      
+  <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E5%8F%8D%E4%BD%9C%E5%BC%8A/" rel="tag">反作弊</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E6%96%B0%E9%97%BB%E6%8C%87%E6%95%B0/" rel="tag">新闻指数</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E6%9D%83%E9%87%8D%E8%AE%BE%E8%AE%A1/" rel="tag">权重设计</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" rel="tag">架构设计</a></li></ul>
+
+    </footer>
+  </div>
+  
+</article>
+
+
+
+  
     <article id="post-news-causal-graph-plain" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
   <div class="article-meta">
     <a href="/2026/11/30/news-causal-graph-plain/" class="article-date">
@@ -1999,255 +2122,6 @@
 
 
   
-    <article id="post-day7-agent-scope" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
-  <div class="article-meta">
-    <a href="/2026/09/16/day7-agent-scope/" class="article-date">
-  <time class="dt-published" datetime="2026-09-16T14:15:14.000Z" itemprop="datePublished">2026-09-16</time>
-</a>
-    
-  </div>
-  <div class="article-inner">
-    
-    
-      <header class="article-header">
-        
-  
-    <h1 itemprop="name">
-      <a class="p-name article-title" href="/2026/09/16/day7-agent-scope/">Day7 - Agent Scope</a>
-    </h1>
-  
-
-      </header>
-    
-    <div class="e-content article-entry" itemprop="articleBody">
-      
-        <p>好，这次我们不再停留在“AgentScope 有哪些功能”，而是进入你前面真正关心的深层问题：</p>
-<blockquote>
-<p><strong>一个 Agent 在代码层面到底是怎么跑起来的？</strong></p>
-</blockquote>
-<p>我刚看了当前 AgentScope 2.0 的 <code>Agent</code> 实现。当前源码已经把 <code>model / toolkit / middlewares / state / context_config / react_config</code> 等明确拆开，而且 Middleware 可以介入 reply、reasoning、permission、acting、model call、context compression、system prompt 等阶段。(<a target="_blank" rel="noopener" href="https://github.com/agentscope-ai/agentscope/blob/main/src/agentscope/agent/_agent.py?utm_source=chatgpt.com" title="agentscope&#x2F;src&#x2F;agentscope&#x2F;agent&#x2F;_agent.py at main · agentscope-ai&#x2F;agentscope · GitHub">GitHub</a>)</p>
-<p><a target="_blank" rel="noopener" href="https://github.com/agentscope-ai/agentscope?utm_source=chatgpt.com">AgentScope 2.0 源码</a></p>
-<p>我们今天先攻一个核心问题：<strong>Agent Loop 到底是谁在控制？</strong></p>
-<hr>
-<h2 id="1-先纠正一个很重要的认识"><a href="#1-先纠正一个很重要的认识" class="headerlink" title="1. 先纠正一个很重要的认识"></a>1. 先纠正一个很重要的认识</h2><p>我们之前画过：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line">Context</span><br><span class="line">   ↓</span><br><span class="line">LLM</span><br><span class="line">   ↓</span><br><span class="line">Decision</span><br><span class="line">   ↓</span><br><span class="line">Action</span><br><span class="line">   ↓</span><br><span class="line">Tool</span><br><span class="line">   ↓</span><br><span class="line">Observation</span><br><span class="line">   ↓</span><br><span class="line">State Update</span><br><span class="line">   ↓</span><br><span class="line">下一轮</span><br></pre></td></tr></table></figure>
-
-<p>很容易产生一个错觉：</p>
-<blockquote>
-<p>LLM 在控制 Agent。</p>
-</blockquote>
-<p>其实不是。</p>
-<p>真正控制 Agent 的是：</p>
-<p><strong>Agent Runtime &#x2F; Code。</strong></p>
-<p>LLM只是这个循环里的一个“决策函数”。</p>
-<p>可以抽象成：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">while</span> <span class="keyword">not</span> finished:</span><br><span class="line"></span><br><span class="line">    context = build_context(state, memory)</span><br><span class="line"></span><br><span class="line">    decision = llm(context)</span><br><span class="line"></span><br><span class="line">    action = parse(decision)</span><br><span class="line"></span><br><span class="line">    result = execute(action)</span><br><span class="line"></span><br><span class="line">    state = update_state(state, result)</span><br></pre></td></tr></table></figure>
-
-<p>这里：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">while                 → Code</span><br><span class="line">build_context()       → Code</span><br><span class="line">llm(context)          → LLM</span><br><span class="line">parse()               → Code</span><br><span class="line">execute()             → Code</span><br><span class="line">update_state()        → Code</span><br></pre></td></tr></table></figure>
-
-<p>所以：</p>
-<blockquote>
-<p><strong>Agent 的主体不是 LLM。</strong></p>
-<p><strong>Agent &#x3D; Runtime + LLM + State + Tool + Context + Policy</strong></p>
-</blockquote>
-<p>这个认识非常重要。</p>
-<hr>
-<h1 id="2-那么-AgentScope-里的-Agent-Loop-在哪里？"><a href="#2-那么-AgentScope-里的-Agent-Loop-在哪里？" class="headerlink" title="2. 那么 AgentScope 里的 Agent Loop 在哪里？"></a>2. 那么 AgentScope 里的 Agent Loop 在哪里？</h1><p>当前 AgentScope <code>Agent</code> 的 <code>_reply()</code> 是一个重要入口，真正的执行会进入 <code>_reply_impl()</code>；同时 <code>_reply()</code> 外面还可以套 middleware chain。源码注释甚至明确说明，middleware 可以拦截 <code>ReplyEndEvent</code>，从而强制 Agent 再进行一轮 reasoning&#x2F;acting。(<a target="_blank" rel="noopener" href="https://github.com/agentscope-ai/agentscope/blob/main/src/agentscope/agent/_agent.py?utm_source=chatgpt.com" title="agentscope&#x2F;src&#x2F;agentscope&#x2F;agent&#x2F;_agent.py at main · agentscope-ai&#x2F;agentscope · GitHub">GitHub</a>)</p>
-<p>把复杂代码先全部拿掉，可以理解成：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">async</span> <span class="keyword">def</span> <span class="title function_">reply</span>(<span class="params">user_input</span>):</span><br><span class="line"></span><br><span class="line">    state.add(user_input)</span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span> <span class="literal">True</span>:</span><br><span class="line"></span><br><span class="line">        action = next_action(state)</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> action == REASONING:</span><br><span class="line">            result = <span class="keyword">await</span> reasoning()</span><br><span class="line"></span><br><span class="line">        <span class="keyword">elif</span> action == ACTING:</span><br><span class="line">            result = <span class="keyword">await</span> acting()</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> finished:</span><br><span class="line">            <span class="keyword">break</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> result</span><br></pre></td></tr></table></figure>
-
-<p>注意：</p>
-<p><strong>这里有两个不同层次的 Decision。</strong></p>
-<p>这是今天第一个真正需要理解的新东西。</p>
-<hr>
-<h1 id="3-Decision-其实分两层"><a href="#3-Decision-其实分两层" class="headerlink" title="3. Decision 其实分两层"></a>3. Decision 其实分两层</h1><p>我们以前说：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">LLM → Decision → Action</span><br></pre></td></tr></table></figure>
-
-<p>这个没错，但不完整。</p>
-<p>生产 Agent 实际上更像：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">       Runtime Decision</span><br><span class="line">              ↓</span><br><span class="line">   现在应该 Reasoning？</span><br><span class="line">   还是 Acting？</span><br><span class="line">   还是 Finish？</span><br><span class="line">              ↓</span><br><span class="line">      ┌───────┴───────┐</span><br><span class="line">      ↓               ↓</span><br><span class="line">  Reasoning          Acting</span><br><span class="line">      ↓               ↓</span><br><span class="line">     LLM             Tool</span><br><span class="line">      ↓               ↓</span><br><span class="line">LLM Decision      Tool Result</span><br></pre></td></tr></table></figure>
-
-<p>所以存在：</p>
-<h3 id="第一层：Runtime-Decision"><a href="#第一层：Runtime-Decision" class="headerlink" title="第一层：Runtime Decision"></a>第一层：Runtime Decision</h3><p>这是<strong>代码决定</strong>的。</p>
-<p>比如：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">现在有用户新消息</span><br><span class="line">→ Reasoning</span><br><span class="line"></span><br><span class="line">LLM刚刚产生tool_call</span><br><span class="line">→ Acting</span><br><span class="line"></span><br><span class="line">Tool已经返回结果</span><br><span class="line">→ Reasoning</span><br><span class="line"></span><br><span class="line">LLM产生最终答案</span><br><span class="line">→ Finish</span><br></pre></td></tr></table></figure>
-
-<p>这其实是一个：</p>
-<p><strong>State Machine。</strong></p>
-<hr>
-<h1 id="4-第二层才是-LLM-Decision"><a href="#4-第二层才是-LLM-Decision" class="headerlink" title="4. 第二层才是 LLM Decision"></a>4. 第二层才是 LLM Decision</h1><p>假设现在 Runtime 判断：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Next Action = Reasoning</span><br></pre></td></tr></table></figure>
-
-<p>于是调用：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">result = model(context)</span><br></pre></td></tr></table></figure>
-
-<p>LLM看到：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">用户：</span><br><span class="line">帮我判断这个网页XPath是不是失效了。</span><br><span class="line"></span><br><span class="line">Current XPath:</span><br><span class="line">//div[@class=&#x27;article&#x27;]</span><br><span class="line"></span><br><span class="line">HTML:</span><br><span class="line">...</span><br></pre></td></tr></table></figure>
-
-<p>LLM可能输出：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">我要先测试XPath。</span><br><span class="line"></span><br><span class="line">tool_call:</span><br><span class="line">    test_xpath(</span><br><span class="line">        xpath=&quot;//div[@class=&#x27;article&#x27;]&quot;</span><br><span class="line">    )</span><br></pre></td></tr></table></figure>
-
-<p>这个才是：</p>
-<p><strong>LLM Decision。</strong></p>
-<p>于是关系变成：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">Runtime</span><br><span class="line">   │</span><br><span class="line">   │ 决定执行 Reasoning</span><br><span class="line">   ↓</span><br><span class="line">LLM</span><br><span class="line">   │</span><br><span class="line">   │ 决定调用 test_xpath</span><br><span class="line">   ↓</span><br><span class="line">Action</span><br><span class="line">   ↓</span><br><span class="line">Tool</span><br></pre></td></tr></table></figure>
-
-<p>所以：</p>
-<blockquote>
-<p><strong>Runtime决定“什么时候让LLM决定”。</strong></p>
-<p><strong>LLM决定“现在具体做什么”。</strong></p>
-</blockquote>
-<p>这两个 Decision 一定不要混在一起。</p>
-<hr>
-<h1 id="5-Tool-执行完以后发生什么？"><a href="#5-Tool-执行完以后发生什么？" class="headerlink" title="5. Tool 执行完以后发生什么？"></a>5. Tool 执行完以后发生什么？</h1><p>假设：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">test_xpath(...)</span><br></pre></td></tr></table></figure>
-
-<p>返回：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">matched_nodes = 0</span><br></pre></td></tr></table></figure>
-
-<p>很多人会认为：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">Tool Result</span><br><span class="line">    ↓</span><br><span class="line">LLM</span><br></pre></td></tr></table></figure>
-
-<p>实际上中间还有非常关键的一层：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">Tool Result</span><br><span class="line">    ↓</span><br><span class="line">Observation</span><br><span class="line">    ↓</span><br><span class="line">State</span><br><span class="line">    ↓</span><br><span class="line">Context</span><br><span class="line">    ↓</span><br><span class="line">LLM</span><br></pre></td></tr></table></figure>
-
-<p>例如：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">Tool Result</span><br><span class="line"></span><br><span class="line">&#123;</span><br><span class="line">   &quot;xpath&quot;: &quot;//div[@class=&#x27;article&#x27;]&quot;,</span><br><span class="line">   &quot;matched&quot;: 0</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-
-<p>这是原始结果。</p>
-<p>经过 Agent Runtime 以后，它可能被包装成：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">Observation</span><br><span class="line"></span><br><span class="line">Tool test_xpath executed successfully.</span><br><span class="line">XPath matched 0 nodes.</span><br></pre></td></tr></table></figure>
-
-<p>然后写入当前 Agent State。</p>
-<hr>
-<h1 id="6-State-才是整个-Agent-Loop-的核心"><a href="#6-State-才是整个-Agent-Loop-的核心" class="headerlink" title="6. State 才是整个 Agent Loop 的核心"></a>6. State 才是整个 Agent Loop 的核心</h1><p>假设一开始：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">State S0</span><br><span class="line"></span><br><span class="line">User:</span><br><span class="line">检查XPath</span><br></pre></td></tr></table></figure>
-
-<p>第一次 reasoning：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">S0</span><br><span class="line"> ↓</span><br><span class="line">LLM</span><br><span class="line"> ↓</span><br><span class="line">Action:</span><br><span class="line">test_xpath()</span><br></pre></td></tr></table></figure>
-
-<p>执行以后：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">State S1</span><br><span class="line"></span><br><span class="line">User:</span><br><span class="line">检查XPath</span><br><span class="line"></span><br><span class="line">Assistant:</span><br><span class="line">call test_xpath()</span><br><span class="line"></span><br><span class="line">Tool:</span><br><span class="line">matched = 0</span><br></pre></td></tr></table></figure>
-
-<p>然后：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">S1</span><br><span class="line"> ↓</span><br><span class="line">build_context()</span><br><span class="line"> ↓</span><br><span class="line">LLM</span><br></pre></td></tr></table></figure>
-
-<p>LLM第二次看到的已经不是 S0。</p>
-<p>而是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">User:</span><br><span class="line">检查XPath</span><br><span class="line"></span><br><span class="line">Assistant:</span><br><span class="line">我调用了 test_xpath</span><br><span class="line"></span><br><span class="line">Tool:</span><br><span class="line">XPath匹配0个节点</span><br></pre></td></tr></table></figure>
-
-<p>所以 LLM 得出：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">旧XPath失效。</span><br><span class="line"></span><br><span class="line">下一步：</span><br><span class="line">generate_xpath()</span><br></pre></td></tr></table></figure>
-
-<p>再执行。</p>
-<p>于是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><span class="line">S0</span><br><span class="line"> ↓</span><br><span class="line">Decision</span><br><span class="line"> ↓</span><br><span class="line">Action</span><br><span class="line"> ↓</span><br><span class="line">Tool</span><br><span class="line"> ↓</span><br><span class="line">S1</span><br><span class="line"> ↓</span><br><span class="line">Decision</span><br><span class="line"> ↓</span><br><span class="line">Action</span><br><span class="line"> ↓</span><br><span class="line">Tool</span><br><span class="line"> ↓</span><br><span class="line">S2</span><br><span class="line"> ↓</span><br><span class="line">Decision</span><br><span class="line"> ↓</span><br><span class="line">...</span><br></pre></td></tr></table></figure>
-
-<p>这其实就是：</p>
-<h1 id="State-Transition"><a href="#State-Transition" class="headerlink" title="State Transition"></a>State Transition</h1><hr>
-<h1 id="7-现在你应该能理解-Agent-的本质了"><a href="#7-现在你应该能理解-Agent-的本质了" class="headerlink" title="7. 现在你应该能理解 Agent 的本质了"></a>7. 现在你应该能理解 Agent 的本质了</h1><p>我们以前学习：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">State</span><br><span class="line">Memory</span><br><span class="line">Context</span><br><span class="line">Tool</span><br><span class="line">Observation</span><br><span class="line">Decision</span><br><span class="line">Action</span><br></pre></td></tr></table></figure>
-
-<p>这些看起来像七八个独立概念。</p>
-<p>现在把它们串起来：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br></pre></td><td class="code"><pre><span class="line">                  ┌──────────── Runtime ────────────┐</span><br><span class="line">                  │                                 │</span><br><span class="line">                  │         State S(n)              │</span><br><span class="line">                  │             │                   │</span><br><span class="line">                  │             ↓                   │</span><br><span class="line">Memory ───────→ Context Builder ←──── Knowledge    │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  ↓                                 │</span><br><span class="line">                Context                             │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  ↓                                 │</span><br><span class="line">                 LLM                                │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  ↓                                 │</span><br><span class="line">               Decision                             │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  ↓                                 │</span><br><span class="line">                Action                              │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  ↓                                 │</span><br><span class="line">                 Tool                               │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  ↓                                 │</span><br><span class="line">               Result                               │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  ↓                                 │</span><br><span class="line">             Observation                            │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  ↓                                 │</span><br><span class="line">           State Transition                         │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  ↓                                 │</span><br><span class="line">              State S(n+1)                          │</span><br><span class="line">                  │                                 │</span><br><span class="line">                  └──────────→ 下一轮 ──────────────┘</span><br></pre></td></tr></table></figure>
-
-<p><strong>外面这一大圈才叫 Agent。</strong></p>
-<p>LLM只是其中一个节点。</p>
-<hr>
-<h1 id="8-AgentScope-真正漂亮的地方现在就出现了"><a href="#8-AgentScope-真正漂亮的地方现在就出现了" class="headerlink" title="8. AgentScope 真正漂亮的地方现在就出现了"></a>8. AgentScope 真正漂亮的地方现在就出现了</h1><p>如果只是上面的循环，我们自己几十行 Python 就能写。</p>
-<p>AgentScope真正解决的是：</p>
-<p><strong>如何允许工程代码介入这个 Loop。</strong></p>
-<p>当前 AgentScope 明确提供这些 middleware hook：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">on_reply</span><br><span class="line">on_reasoning</span><br><span class="line">on_check_permission</span><br><span class="line">on_acting</span><br><span class="line">on_model_call</span><br><span class="line">on_system_prompt</span><br><span class="line">on_compress_context</span><br><span class="line">...</span><br></pre></td></tr></table></figure>
-
-<p>(<a target="_blank" rel="noopener" href="https://github.com/agentscope-ai/agentscope/blob/main/src/agentscope/agent/_agent.py?utm_source=chatgpt.com" title="agentscope&#x2F;src&#x2F;agentscope&#x2F;agent&#x2F;_agent.py at main · agentscope-ai&#x2F;agentscope · GitHub">GitHub</a>)</p>
-<p>于是原来的：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">Context</span><br><span class="line"> ↓</span><br><span class="line">LLM</span><br><span class="line"> ↓</span><br><span class="line">Action</span><br><span class="line"> ↓</span><br><span class="line">Tool</span><br></pre></td></tr></table></figure>
-
-<p>变成：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><span class="line">              Middleware</span><br><span class="line">                  ↓</span><br><span class="line">            System Prompt</span><br><span class="line">                  ↓</span><br><span class="line">              Context</span><br><span class="line">                  ↓</span><br><span class="line">        ┌── Middleware ──┐</span><br><span class="line">        ↓                │</span><br><span class="line">       LLM               │</span><br><span class="line">        ↓                │</span><br><span class="line">    Reasoning ────────────┘</span><br><span class="line">        ↓</span><br><span class="line">     Decision</span><br><span class="line">        ↓</span><br><span class="line">Permission Middleware</span><br><span class="line">        ↓</span><br><span class="line">      Action</span><br><span class="line">        ↓</span><br><span class="line"> Acting Middleware</span><br><span class="line">        ↓</span><br><span class="line">       Tool</span><br></pre></td></tr></table></figure>
-
-<p>这就开始接近真正的生产系统了。</p>
-<hr>
-<h1 id="9-用你的-XPath-修复-Agent-来看，就非常有意思"><a href="#9-用你的-XPath-修复-Agent-来看，就非常有意思" class="headerlink" title="9. 用你的 XPath 修复 Agent 来看，就非常有意思"></a>9. 用你的 XPath 修复 Agent 来看，就非常有意思</h1><p>假设 LLM 判断：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">我要执行：</span><br><span class="line"></span><br><span class="line">deploy_xpath(</span><br><span class="line">    website=&quot;xxx.com&quot;,</span><br><span class="line">    xpath=&quot;//article/div...&quot;</span><br><span class="line">)</span><br></pre></td></tr></table></figure>
-
-<p>如果没有 Policy：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">LLM</span><br><span class="line"> ↓</span><br><span class="line">deploy_xpath()</span><br><span class="line"> ↓</span><br><span class="line">生产环境被修改</span><br></pre></td></tr></table></figure>
-
-<p>这是很危险的。</p>
-<p>AgentScope 可以在 permission&#x2F;middleware 层做：</p>
-<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> tool == <span class="string">&quot;deploy_xpath&quot;</span>:</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> environment == <span class="string">&quot;production&quot;</span>:</span><br><span class="line">        require_human_approval()</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> xpath_test_score &lt; <span class="number">0.95</span>:</span><br><span class="line">        reject()</span><br></pre></td></tr></table></figure>
-
-<p>于是：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">LLM Decision</span><br><span class="line">     ↓</span><br><span class="line">deploy_xpath</span><br><span class="line">     ↓</span><br><span class="line">┌───────────────┐</span><br><span class="line">│ Policy Guard  │</span><br><span class="line">└───────────────┘</span><br><span class="line">     ↓</span><br><span class="line"> allow / deny / ask</span><br><span class="line">     ↓</span><br><span class="line">Tool Execution</span><br></pre></td></tr></table></figure>
-
-<p>注意：</p>
-<p><strong>Policy并没有改变LLM。</strong></p>
-<p>Policy控制的是：</p>
-<blockquote>
-<p><strong>LLM产生的 Action 能不能真正执行。</strong></p>
-</blockquote>
-<p>这就是为什么我之前一直强调：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Decision Policy</span><br></pre></td></tr></table></figure>
-
-<p>和：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Execution Policy</span><br></pre></td></tr></table></figure>
-
-<p>不能混为一谈。</p>
-<hr>
-<h1 id="10-到这里，我们可以升级之前的-Agent-定义"><a href="#10-到这里，我们可以升级之前的-Agent-定义" class="headerlink" title="10. 到这里，我们可以升级之前的 Agent 定义"></a>10. 到这里，我们可以升级之前的 Agent 定义</h1><p>你以前可以认为：</p>
-<blockquote>
-<p>Agent 是能够 Reasoning + Tool Calling 的 LLM。</p>
-</blockquote>
-<p>现在应该升级成：</p>
-<blockquote>
-<p><strong>Agent 是一个以 State 为核心，由 Runtime 驱动，通过 Context 将当前世界状态交给 LLM 做 Decision，再通过 Policy 控制 Action、Tool 改变状态，并不断进行 State Transition 的运行系统。</strong></p>
-</blockquote>
-<p>可以进一步压缩成：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">Agent</span><br><span class="line">=</span><br><span class="line">State Machine</span><br><span class="line">+</span><br><span class="line">LLM Decision Engine</span><br><span class="line">+</span><br><span class="line">Tool Runtime</span><br><span class="line">+</span><br><span class="line">Context Engine</span><br><span class="line">+</span><br><span class="line">Policy</span><br><span class="line">+</span><br><span class="line">Memory</span><br></pre></td></tr></table></figure>
-
-<p>这个理解已经比“ReAct &#x3D; Thought → Action → Observation”深了一层。</p>
-<hr>
-<h2 id="下一步最值得学的东西"><a href="#下一步最值得学的东西" class="headerlink" title="下一步最值得学的东西"></a>下一步最值得学的东西</h2><p>下一节我建议我们暂时<strong>不讲 Memory，也不讲 Multi-Agent</strong>。</p>
-<p>直接深入：</p>
-<h1 id="State-Machine"><a href="#State-Machine" class="headerlink" title="State Machine"></a><code>State Machine</code></h1><p>因为一旦理解 State Machine，你会突然发现：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">Workflow</span><br><span class="line">Plan</span><br><span class="line">Agent Loop</span><br><span class="line">State</span><br><span class="line">State Transition</span><br><span class="line">Tool</span><br><span class="line">Decision</span><br></pre></td></tr></table></figure>
-
-<p>其实不是七个零散概念，而是<strong>同一个运行系统的不同部分</strong>。</p>
-<p>甚至你之前问的：</p>
-<blockquote>
-<p><strong>Workflow 和 Agent 到底有什么本质区别？</strong></p>
-</blockquote>
-<p>也会变得非常清楚。</p>
-<p>下一节我们可以直接拿你的 <strong>XPath 自动修复 Agent</strong>，把它画成一个真正的状态机：</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><span class="line">INIT</span><br><span class="line"> ↓</span><br><span class="line">FETCH_PAGE</span><br><span class="line"> ↓</span><br><span class="line">CHECK_XPATH</span><br><span class="line"> ↓</span><br><span class="line">FAILED?</span><br><span class="line"> ├─ No → FINISH</span><br><span class="line"> │</span><br><span class="line"> Yes</span><br><span class="line"> ↓</span><br><span class="line">DIAGNOSE</span><br><span class="line"> ↓</span><br><span class="line">GENERATE_XPATH</span><br><span class="line"> ↓</span><br><span class="line">VALIDATE</span><br><span class="line"> ↓</span><br><span class="line">PASS?</span><br><span class="line"> ├─ No → RETRY</span><br><span class="line"> │</span><br><span class="line"> Yes</span><br><span class="line"> ↓</span><br><span class="line">WAIT_APPROVAL</span><br><span class="line"> ↓</span><br><span class="line">DEPLOY</span><br><span class="line"> ↓</span><br><span class="line">FINISH</span><br></pre></td></tr></table></figure>
-
-<p>然后会出现一个非常有意思的问题：</p>
-<blockquote>
-<p><strong>既然状态和流程都已经由代码定义好了，那还需要 Agent 干什么？</strong></p>
-</blockquote>
-<p>这个问题正好能把 <strong>Workflow、LLM Workflow、Agent、Agentic Workflow</strong> 四者彻底区分开。</p>
-
-      
-    </div>
-    <footer class="article-footer">
-      <a data-url="https://busymoon.github.io/2026/09/16/day7-agent-scope/" data-id="cuidtGpnEbuegIplW-YQNVSU_" data-title="Day7 - Agent Scope" class="article-share-link"><span class="fa fa-share">Share</span></a>
-      
-      
-      
-  <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/AgentScope/" rel="tag">AgentScope</a></li></ul>
-
-    </footer>
-  </div>
-  
-</article>
-
-
-
-  
 
 
   <nav id="page-nav">
@@ -2266,7 +2140,7 @@
   <div class="widget-wrap">
     <h3 class="widget-title">Tags</h3>
     <div class="widget">
-      <ul class="tag-list" itemprop="keywords"><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI/" rel="tag">AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AgentScope/" rel="tag">AgentScope</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Crawl4AI/" rel="tag">Crawl4AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision/" rel="tag">Decision</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision-Boundary/" rel="tag">Decision Boundary</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Elasticsearch/" rel="tag">Elasticsearch</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Kafka/" rel="tag">Kafka</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Page-Cache/" rel="tag">Page Cache</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/ReAct/" rel="tag">ReAct</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Redis/" rel="tag">Redis</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Skill/" rel="tag">Skill</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Taxonomy/" rel="tag">Taxonomy</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" rel="tag">代码解析</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" rel="tag">分布式系统</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" rel="tag">大数据</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" rel="tag">学习笔记</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" rel="tag">提示词工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" rel="tag">操作系统</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" rel="tag">故障定位</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" rel="tag">数据结构</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%96%B0%E9%97%BB%E5%9B%BE%E8%B0%B1/" rel="tag">新闻图谱</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" rel="tag">架构设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" rel="tag">概率算法</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag">系统设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AE%BE%E8%AE%A1/" rel="tag">设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" rel="tag">高并发</a></li></ul>
+      <ul class="tag-list" itemprop="keywords"><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI/" rel="tag">AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AgentScope/" rel="tag">AgentScope</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Crawl4AI/" rel="tag">Crawl4AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision/" rel="tag">Decision</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Decision-Boundary/" rel="tag">Decision Boundary</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Elasticsearch/" rel="tag">Elasticsearch</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Kafka/" rel="tag">Kafka</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Page-Cache/" rel="tag">Page Cache</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/ReAct/" rel="tag">ReAct</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Redis/" rel="tag">Redis</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Skill/" rel="tag">Skill</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Taxonomy/" rel="tag">Taxonomy</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" rel="tag">代码解析</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" rel="tag">分布式系统</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%8F%8D%E4%BD%9C%E5%BC%8A/" rel="tag">反作弊</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" rel="tag">大数据</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" rel="tag">学习笔记</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" rel="tag">提示词工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" rel="tag">操作系统</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" rel="tag">故障定位</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" rel="tag">数据结构</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%96%B0%E9%97%BB%E5%9B%BE%E8%B0%B1/" rel="tag">新闻图谱</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%96%B0%E9%97%BB%E6%8C%87%E6%95%B0/" rel="tag">新闻指数</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%9D%83%E9%87%8D%E8%AE%BE%E8%AE%A1/" rel="tag">权重设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" rel="tag">架构设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" rel="tag">概率算法</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag">系统设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AE%BE%E8%AE%A1/" rel="tag">设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" rel="tag">高并发</a></li></ul>
     </div>
   </div>
 
@@ -2276,7 +2150,7 @@
   <div class="widget-wrap">
     <h3 class="widget-title">Tag Cloud</h3>
     <div class="widget tagcloud">
-      <a href="/tags/AI/" style="font-size: 10px;">AI</a> <a href="/tags/Agent/" style="font-size: 20px;">Agent</a> <a href="/tags/AgentScope/" style="font-size: 10px;">AgentScope</a> <a href="/tags/Crawl4AI/" style="font-size: 10px;">Crawl4AI</a> <a href="/tags/Decision/" style="font-size: 10px;">Decision</a> <a href="/tags/Decision-Boundary/" style="font-size: 10px;">Decision Boundary</a> <a href="/tags/Elasticsearch/" style="font-size: 10px;">Elasticsearch</a> <a href="/tags/Kafka/" style="font-size: 10px;">Kafka</a> <a href="/tags/Page-Cache/" style="font-size: 10px;">Page Cache</a> <a href="/tags/ReAct/" style="font-size: 10px;">ReAct</a> <a href="/tags/Redis/" style="font-size: 10px;">Redis</a> <a href="/tags/Skill/" style="font-size: 10px;">Skill</a> <a href="/tags/Taxonomy/" style="font-size: 10px;">Taxonomy</a> <a href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" style="font-size: 10px;">代码解析</a> <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" style="font-size: 10px;">分布式系统</a> <a href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" style="font-size: 10px;">大数据</a> <a href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" style="font-size: 10px;">学习笔记</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" style="font-size: 15px;">提示词工程</a> <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" style="font-size: 10px;">操作系统</a> <a href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" style="font-size: 10px;">故障定位</a> <a href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" style="font-size: 10px;">数据结构</a> <a href="/tags/%E6%96%B0%E9%97%BB%E5%9B%BE%E8%B0%B1/" style="font-size: 10px;">新闻图谱</a> <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" style="font-size: 15px;">架构设计</a> <a href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" style="font-size: 10px;">概率算法</a> <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">系统设计</a> <a href="/tags/%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">设计</a> <a href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" style="font-size: 10px;">高并发</a>
+      <a href="/tags/AI/" style="font-size: 10px;">AI</a> <a href="/tags/Agent/" style="font-size: 20px;">Agent</a> <a href="/tags/AgentScope/" style="font-size: 10px;">AgentScope</a> <a href="/tags/Crawl4AI/" style="font-size: 10px;">Crawl4AI</a> <a href="/tags/Decision/" style="font-size: 10px;">Decision</a> <a href="/tags/Decision-Boundary/" style="font-size: 10px;">Decision Boundary</a> <a href="/tags/Elasticsearch/" style="font-size: 10px;">Elasticsearch</a> <a href="/tags/Kafka/" style="font-size: 10px;">Kafka</a> <a href="/tags/Page-Cache/" style="font-size: 10px;">Page Cache</a> <a href="/tags/ReAct/" style="font-size: 10px;">ReAct</a> <a href="/tags/Redis/" style="font-size: 10px;">Redis</a> <a href="/tags/Skill/" style="font-size: 10px;">Skill</a> <a href="/tags/Taxonomy/" style="font-size: 10px;">Taxonomy</a> <a href="/tags/%E4%BB%A3%E7%A0%81%E8%A7%A3%E6%9E%90/" style="font-size: 10px;">代码解析</a> <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/" style="font-size: 10px;">分布式系统</a> <a href="/tags/%E5%8F%8D%E4%BD%9C%E5%BC%8A/" style="font-size: 10px;">反作弊</a> <a href="/tags/%E5%A4%A7%E6%95%B0%E6%8D%AE/" style="font-size: 10px;">大数据</a> <a href="/tags/%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0/" style="font-size: 10px;">学习笔记</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E8%AF%8D%E5%B7%A5%E7%A8%8B/" style="font-size: 13.33px;">提示词工程</a> <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" style="font-size: 10px;">操作系统</a> <a href="/tags/%E6%95%85%E9%9A%9C%E5%AE%9A%E4%BD%8D/" style="font-size: 10px;">故障定位</a> <a href="/tags/%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84/" style="font-size: 10px;">数据结构</a> <a href="/tags/%E6%96%B0%E9%97%BB%E5%9B%BE%E8%B0%B1/" style="font-size: 10px;">新闻图谱</a> <a href="/tags/%E6%96%B0%E9%97%BB%E6%8C%87%E6%95%B0/" style="font-size: 10px;">新闻指数</a> <a href="/tags/%E6%9D%83%E9%87%8D%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">权重设计</a> <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" style="font-size: 16.67px;">架构设计</a> <a href="/tags/%E6%A6%82%E7%8E%87%E7%AE%97%E6%B3%95/" style="font-size: 10px;">概率算法</a> <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">系统设计</a> <a href="/tags/%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">设计</a> <a href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" style="font-size: 10px;">高并发</a>
     </div>
   </div>
 
@@ -2285,7 +2159,7 @@
   <div class="widget-wrap">
     <h3 class="widget-title">Archives</h3>
     <div class="widget">
-      <ul class="archive-list"><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/11/">November 2026</a></li><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/09/">September 2026</a></li></ul>
+      <ul class="archive-list"><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/12/">December 2026</a></li><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/11/">November 2026</a></li><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/09/">September 2026</a></li></ul>
     </div>
   </div>
 
@@ -2296,6 +2170,10 @@
     <h3 class="widget-title">Recent Posts</h3>
     <div class="widget">
       <ul>
+        
+          <li>
+            <a href="/2026/12/01/news-index-anti-ratcheting/">新闻指数防刷机制设计：两道防线与四步权重法则</a>
+          </li>
         
           <li>
             <a href="/2026/11/30/news-causal-graph-plain/">把新闻变成一张会算分的白板：用大白话讲透新闻因果图谱系统</a>
@@ -2311,10 +2189,6 @@
         
           <li>
             <a href="/2026/09/29/page-cache-and-elasticsearch/">从 Page Cache 到 Elasticsearch：操作系统缓存与近实时写入的本质</a>
-          </li>
-        
-          <li>
-            <a href="/2026/09/29/redis-three-classic-scenarios/">Redis 三大经典场景：分布式锁 / 秒杀扣减 / 实时排行榜</a>
           </li>
         
       </ul>
